@@ -2,7 +2,9 @@
 
 Provides standardized HTTP retry handling, polite rate limiting, secret hygiene
 (redacting auth headers from logs/errors), UTC timestamp enforcement, Bronze
-audit column injection, and partitioned Parquet persistence.
+audit column injection, optional gzipped raw payload archiving for true Bronze
+replayability, JSON run manifests (including EMPTY and FAILED runs), and
+partitioned Parquet persistence.
 
 Designed for extensibility so v2 sources (e.g., AEMO market feeds) can subclass
 `BaseExtractor` without altering downstream Medallion contracts.
@@ -10,7 +12,9 @@ Designed for extensibility so v2 sources (e.g., AEMO market feeds) can subclass
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import json
 import logging
 import os
 import time
@@ -50,6 +54,11 @@ class ExtractionResult:
     row_count: int
     output_path: Path | None
     status: str
+    raw_payload_bytes: int = 0
+    raw_payload_hash: str | None = None
+    raw_payload_path: Path | None = None
+    manifest_path: Path | None = None
+    error_message: str | None = None
 
 
 def utc_now() -> datetime:
@@ -122,12 +131,14 @@ class BaseExtractor(ABC):
         max_retries: int = 3,
         backoff_factor: float = 1.0,
         rate_limit_seconds: float = 0.25,
+        save_raw_payload: bool = False,
         session: requests.Session | None = None,
     ) -> None:
         default_root = Path(os.environ.get("DATA_ROOT", "data")) / "bronze"
         self.output_root = Path(output_root) if output_root is not None else default_root
         self.timeout_seconds = timeout_seconds
         self.rate_limit_seconds = rate_limit_seconds
+        self.save_raw_payload = save_raw_payload
         self._last_request_monotonic: float | None = None
         self.logger = logging.getLogger(self.__class__.__name__)
         self.session = session or self._build_session(
@@ -227,14 +238,124 @@ class BaseExtractor(ABC):
         enriched["_raw_payload_hash"] = raw_payload_hash
         return enriched
 
+    def write_raw_payload_gz(
+        self,
+        payload_bytes: bytes,
+        ingestion_ts_utc: datetime,
+        batch_id: str,
+        extension: str,
+    ) -> Path:
+        """Archive gzipped raw API response bytes for lossless Bronze replay.
+
+        Layout:
+            <output_root>/_raw_payloads/<table_name>/ingestion_date=YYYY-MM-DD/<file>.<ext>.gz
+        """
+        ingestion_date = ingestion_ts_utc.strftime("%Y-%m-%d")
+        clean_ext = extension.lstrip(".")
+        raw_dir = (
+            self.output_root
+            / "_raw_payloads"
+            / self.table_name
+            / f"ingestion_date={ingestion_date}"
+        )
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        raw_path = raw_dir / f"{self.table_name}_{batch_id}.{clean_ext}.gz"
+        compressed = gzip.compress(payload_bytes, compresslevel=6, mtime=0)
+        raw_path.write_bytes(compressed)
+        self.logger.info(
+            "Archived raw payload (%d bytes -> %d bytes gz) to %s",
+            len(payload_bytes),
+            len(compressed),
+            raw_path,
+        )
+        return raw_path
+
+    def write_run_manifest(self, result: ExtractionResult) -> Path:
+        """Write a lightweight JSON run manifest for observability (SUCCESS/EMPTY/FAILED).
+
+        Layout:
+            <output_root>/_manifests/ingestion_date=YYYY-MM-DD/<table_name>_<batch_id>.json
+        """
+        manifest_dir = (
+            self.output_root
+            / "_manifests"
+            / f"ingestion_date={result.ingestion_date}"
+        )
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        manifest_path = manifest_dir / f"{self.table_name}_{result.batch_id}.json"
+
+        def _rel_or_str(path: Path | None) -> str | None:
+            if path is None:
+                return None
+            try:
+                return path.relative_to(self.output_root).as_posix()
+            except ValueError:
+                return path.as_posix()
+
+        payload = {
+            "source_system": result.source_system,
+            "table_name": result.table_name,
+            "batch_id": result.batch_id,
+            "ingestion_date": result.ingestion_date,
+            "ingestion_ts_utc": result.ingestion_ts_utc.astimezone(UTC_TZ).isoformat(),
+            "status": result.status,
+            "row_count": result.row_count,
+            "raw_payload_bytes": result.raw_payload_bytes,
+            "raw_payload_hash": result.raw_payload_hash,
+            "output_path": _rel_or_str(result.output_path),
+            "raw_payload_path": _rel_or_str(result.raw_payload_path),
+            "error_message": result.error_message,
+        }
+        manifest_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return manifest_path
+
+    def record_failure_manifest(
+        self,
+        ingestion_ts_utc: datetime,
+        batch_id: str,
+        exc: Exception,
+        raw_payload_bytes: int = 0,
+        raw_payload_hash: str | None = None,
+        raw_payload_path: Path | None = None,
+    ) -> Path:
+        """Persist a FAILED run manifest before propagating an exception."""
+        failed_result = ExtractionResult(
+            source_system=self.source_system,
+            table_name=self.table_name,
+            batch_id=batch_id,
+            ingestion_date=ingestion_ts_utc.strftime("%Y-%m-%d"),
+            ingestion_ts_utc=ingestion_ts_utc,
+            row_count=0,
+            output_path=None,
+            status="FAILED",
+            raw_payload_bytes=raw_payload_bytes,
+            raw_payload_hash=raw_payload_hash,
+            raw_payload_path=raw_payload_path,
+            error_message=f"{exc.__class__.__name__}: {exc}",
+        )
+        manifest_path = self.write_run_manifest(failed_result)
+        self.logger.error(
+            "Recorded FAILED manifest for %s (batch_id=%s) at %s",
+            self.table_name,
+            batch_id,
+            manifest_path,
+        )
+        return manifest_path
+
     def write_bronze_parquet(
         self,
         df: pd.DataFrame,
         ingestion_ts_utc: datetime,
         batch_id: str,
         filename_suffix: str | None = None,
+        raw_payload_bytes: int = 0,
+        raw_payload_hash: str | None = None,
+        raw_payload_path: Path | None = None,
     ) -> ExtractionResult:
-        """Persist a DataFrame to partitioned Bronze Parquet storage.
+        """Persist a DataFrame to partitioned Bronze Parquet and write run manifest.
 
         Partition layout:
             <output_root>/<table_name>/ingestion_date=YYYY-MM-DD/<file>.parquet
@@ -242,11 +363,11 @@ class BaseExtractor(ABC):
         ingestion_date = ingestion_ts_utc.strftime("%Y-%m-%d")
         if df.empty:
             self.logger.warning(
-                "Skipping Parquet write for %s (batch_id=%s): 0 rows extracted.",
+                "0 rows extracted for %s (batch_id=%s); skipping Parquet write and recording EMPTY manifest.",
                 self.table_name,
                 batch_id,
             )
-            return ExtractionResult(
+            empty_result = ExtractionResult(
                 source_system=self.source_system,
                 table_name=self.table_name,
                 batch_id=batch_id,
@@ -255,6 +376,24 @@ class BaseExtractor(ABC):
                 row_count=0,
                 output_path=None,
                 status="EMPTY",
+                raw_payload_bytes=raw_payload_bytes,
+                raw_payload_hash=raw_payload_hash,
+                raw_payload_path=raw_payload_path,
+            )
+            manifest_path = self.write_run_manifest(empty_result)
+            return ExtractionResult(
+                source_system=empty_result.source_system,
+                table_name=empty_result.table_name,
+                batch_id=empty_result.batch_id,
+                ingestion_date=empty_result.ingestion_date,
+                ingestion_ts_utc=empty_result.ingestion_ts_utc,
+                row_count=0,
+                output_path=None,
+                status="EMPTY",
+                raw_payload_bytes=raw_payload_bytes,
+                raw_payload_hash=raw_payload_hash,
+                raw_payload_path=raw_payload_path,
+                manifest_path=manifest_path,
             )
 
         partition_dir = (
@@ -277,7 +416,7 @@ class BaseExtractor(ABC):
             output_path,
             batch_id,
         )
-        return ExtractionResult(
+        result = ExtractionResult(
             source_system=self.source_system,
             table_name=self.table_name,
             batch_id=batch_id,
@@ -286,6 +425,24 @@ class BaseExtractor(ABC):
             row_count=len(df),
             output_path=output_path,
             status="SUCCESS",
+            raw_payload_bytes=raw_payload_bytes,
+            raw_payload_hash=raw_payload_hash,
+            raw_payload_path=raw_payload_path,
+        )
+        manifest_path = self.write_run_manifest(result)
+        return ExtractionResult(
+            source_system=result.source_system,
+            table_name=result.table_name,
+            batch_id=result.batch_id,
+            ingestion_date=result.ingestion_date,
+            ingestion_ts_utc=result.ingestion_ts_utc,
+            row_count=result.row_count,
+            output_path=output_path,
+            status="SUCCESS",
+            raw_payload_bytes=raw_payload_bytes,
+            raw_payload_hash=raw_payload_hash,
+            raw_payload_path=raw_payload_path,
+            manifest_path=manifest_path,
         )
 
     @abstractmethod

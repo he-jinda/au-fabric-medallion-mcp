@@ -122,9 +122,10 @@ class TfNSWHazardsExtractor(BaseExtractor):
         self,
         api_key: str | None = None,
         endpoint_url: str = TFNSW_TRAFFIC_HAZARDS_URL,
+        save_raw_payload: bool = True,
         **kwargs: Any,
     ) -> None:
-        super().__init__(**kwargs)
+        super().__init__(save_raw_payload=save_raw_payload, **kwargs)
         self._api_key = api_key
         self.endpoint_url = endpoint_url
 
@@ -209,31 +210,56 @@ class TfNSWHazardsExtractor(BaseExtractor):
         return df
 
     def extract(self) -> ExtractionResult:
-        """Fetch live TfNSW Traffic Hazards GeoJSON and write Bronze Parquet."""
-        headers = self._build_headers()
+        """Fetch live TfNSW Traffic Hazards GeoJSON, archive raw .geojson.gz, and write Bronze Parquet."""
         ingestion_ts = utc_now()
         batch_id = self.generate_batch_id(ingestion_ts)
+        raw_bytes = b""
+        payload_hash: str | None = None
+        raw_payload_path: Path | None = None
 
-        self.logger.info("Fetching TfNSW Live Traffic Hazards GeoJSON snapshot")
-        payload_bytes = self.request_bytes(url=self.endpoint_url, headers=headers)
-        payload_hash = sha256_bytes(payload_bytes)
+        try:
+            headers = self._build_headers()
+            self.logger.info("Fetching TfNSW Live Traffic Hazards GeoJSON snapshot")
+            raw_bytes = self.request_bytes(url=self.endpoint_url, headers=headers)
+            payload_hash = sha256_bytes(raw_bytes)
 
-        df = self.parse_geojson(payload_bytes)
-        if not df.empty:
-            enriched = self.attach_audit_columns(
-                df,
+            if self.save_raw_payload:
+                raw_payload_path = self.write_raw_payload_gz(
+                    payload_bytes=raw_bytes,
+                    ingestion_ts_utc=ingestion_ts,
+                    batch_id=batch_id,
+                    extension="geojson",
+                )
+
+            df = self.parse_geojson(raw_bytes)
+            if not df.empty:
+                enriched = self.attach_audit_columns(
+                    df,
+                    ingestion_ts_utc=ingestion_ts,
+                    batch_id=batch_id,
+                    raw_payload_hash=payload_hash,
+                )
+            else:
+                enriched = pd.DataFrame(columns=RAW_TFNSW_HAZARDS_COLUMNS)
+
+            return self.write_bronze_parquet(
+                df=enriched,
                 ingestion_ts_utc=ingestion_ts,
                 batch_id=batch_id,
+                raw_payload_bytes=len(raw_bytes),
                 raw_payload_hash=payload_hash,
+                raw_payload_path=raw_payload_path,
             )
-        else:
-            enriched = pd.DataFrame(columns=RAW_TFNSW_HAZARDS_COLUMNS)
-
-        return self.write_bronze_parquet(
-            df=enriched,
-            ingestion_ts_utc=ingestion_ts,
-            batch_id=batch_id,
-        )
+        except Exception as exc:
+            self.record_failure_manifest(
+                ingestion_ts_utc=ingestion_ts,
+                batch_id=batch_id,
+                exc=exc,
+                raw_payload_bytes=len(raw_bytes),
+                raw_payload_hash=payload_hash,
+                raw_payload_path=raw_payload_path,
+            )
+            raise
 
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

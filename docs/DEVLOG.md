@@ -45,3 +45,25 @@ To answer how Greater Sydney weather impacts Sydney Trains delays and Live Traff
 ### Key Trade-Offs
 - **Payload-Level `_raw_payload_hash`**: Hashing raw HTTP response bytes per API call instead of per-row unique hashes leverages Parquet dictionary/RLE encoding (keeping 105k rows at 1.05 MB for Git snapshot efficiency) while retaining full Bronze payload provenance.
 - **UTC Cron Offset Across NSW DST**: Anchoring GitHub Actions cron schedules to AEDT (`08:00`, `17:30`, `23:00`) shifts runs by 1 hour during AEST winter (`07:00`, `16:30`, `22:00`), which remains comfortably inside Sydney AM/PM Peak and daily reconciliation windows without needing complex workflow self-gating logic.
+
+---
+
+## Phase 1.5: Ingestion Hardening & Architectural Peer-Review Remediation
+- **Date**: 2026-12-19
+- **Status**: Completed
+
+### Situation
+An architectural peer review of Phase 1 (after the first live `data-snapshots` run measured `34 KB` Trains Parquet and `143 KB` Hazards Parquet) highlighted six ingestion/observability gaps that would impact Phase 2–4 if left unaddressed: hash-only Bronze lacking raw replay bytes, 3x/day sampling missing final realised GTFS-R arrival delays, missing weekly Static GTFS (`raw_tfnsw_static_stops`) and undefined Station → Weather Corridor join logic, invisible 0-row/failed runs, lack of cron freshness alerting, and `Service Alerts` listed in `PLAN.md` without an extractor.
+
+### Task
+Harden Phase 1 before the 60-day snapshot window progresses so Bronze is genuinely replayable, observable, and directly aligned with Phase 2 Silver/Gold dependencies while preserving Git FinOps discipline.
+
+### Action
+- **Raw `.gz` Replay & Run Manifests (`src/ingestion/base_extractor.py`)**: Added deterministic gzipped raw payload archiving (`_raw_payloads/<table_name>/ingestion_date=.../*.gz`) for ephemeral TfNSW feeds (`.pb.gz`, `.geojson.gz`, `.stops_routes.json.gz`) and `< 1 KB` JSON run manifests (`_manifests/ingestion_date=.../*.json`) persisted on every `SUCCESS`, `EMPTY`, and `FAILED` run (with zero credential leakage).
+- **Weekly Static GTFS Extractor (`src/ingestion/tfnsw_static_stops_extractor.py`)**: Targeted TfNSW's Sydney Trains–specific `v1/gtfs/schedule/sydneytrains` ZIP endpoint, extracting all `stops.txt` records enriched with sorted `route_line`/`route_lines` via `routes.txt` → `trips.txt` → `stop_times.txt` (propagating child platform routes to parent stations) while archiving only compact `stops.txt` + `routes.txt` JSON gzipped.
+- **Architectural Decisions (`docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md`) & Scope Alignment (`docs/PLAN.md`)**: Formalised Haversine nearest-centroid Station → Corridor mapping with a `45.0 km` max-radius guardrail (`OUTSIDE_SYD_CORRIDORS` fallback), Gold final-observed-delay window semantics, and deferred `Service Alerts` explicitly to v2.
+- **Peak Cadence & Freshness Observability (`.github/workflows/scheduled_ingest.yml`, `snapshot_healthcheck.yml`)**: Upgraded TfNSW live capture to 11x/day (every 30 min during AM/PM peaks at `:07`/`:37` off-hour offsets + daily reconciliation), decoupled Open-Meteo `incremental` to once daily and Static GTFS to weekly Sundays, ensured partial failures still commit `FAILED` manifests before failing CI, and added a daily 24h freshness/manifest healthcheck workflow.
+
+### Result & Verification Proof
+- **Expanded Unit Test Suite**: `pytest tests/test_pipeline.py -v` -> **14 passed in 0.92s** (verifying lossless `.pb.gz`/`.geojson.gz` decompression, `EMPTY` & `FAILED` manifest creation without API key leakage, Static GTFS route linkage & parent propagation, and bad-ZIP error handling).
+- **Projected 60-Day Git Storage**: Based on measured live `origin/data-snapshots` sizes, 11x/day peak capture + `.gz` raw archives + manifests projects to ~`4–5 MB/day` (~`260–300 MB` over 60 days), well within GitHub repository limits.

@@ -199,39 +199,60 @@ class OpenMeteoExtractor(BaseExtractor):
         today_utc = ingestion_ts.date()
 
         frames: list[pd.DataFrame] = []
-        for corridor in self.corridors:
-            url, params = self._build_request(corridor, today_utc)
-            self.logger.info(
-                "Fetching Open-Meteo (%s) for corridor=%s",
-                self.mode,
-                corridor.code,
+        total_raw_bytes = 0
+        payload_hashes_seen: list[str] = []
+
+        try:
+            for corridor in self.corridors:
+                url, params = self._build_request(corridor, today_utc)
+                self.logger.info(
+                    "Fetching Open-Meteo (%s) for corridor=%s",
+                    self.mode,
+                    corridor.code,
+                )
+                raw_bytes = self.request_bytes(url=url, params=params)
+                total_raw_bytes += len(raw_bytes)
+                payload_hashes_seen.append(sha256_bytes(raw_bytes))
+                corridor_df = self._parse_corridor_payload(corridor, raw_bytes)
+                frames.append(corridor_df)
+
+            if frames:
+                combined = pd.concat(frames, ignore_index=True)
+            else:
+                combined = pd.DataFrame(columns=RAW_OPEN_METEO_COLUMNS[:-3])
+
+            if not combined.empty:
+                payload_hashes = combined.pop("_raw_payload_hash")
+                enriched = self.attach_audit_columns(
+                    combined,
+                    ingestion_ts_utc=ingestion_ts,
+                    batch_id=batch_id,
+                    raw_payload_hash=payload_hashes,
+                )
+            else:
+                enriched = pd.DataFrame(columns=RAW_OPEN_METEO_COLUMNS)
+
+            batch_hash = (
+                sha256_bytes("|".join(payload_hashes_seen).encode("utf-8"))
+                if payload_hashes_seen
+                else None
             )
-            raw_bytes = self.request_bytes(url=url, params=params)
-            corridor_df = self._parse_corridor_payload(corridor, raw_bytes)
-            frames.append(corridor_df)
-
-        if frames:
-            combined = pd.concat(frames, ignore_index=True)
-        else:
-            combined = pd.DataFrame(columns=RAW_OPEN_METEO_COLUMNS[:-3])
-
-        if not combined.empty:
-            payload_hashes = combined.pop("_raw_payload_hash")
-            enriched = self.attach_audit_columns(
-                combined,
+            return self.write_bronze_parquet(
+                df=enriched,
                 ingestion_ts_utc=ingestion_ts,
                 batch_id=batch_id,
-                raw_payload_hash=payload_hashes,
+                filename_suffix=self.mode,
+                raw_payload_bytes=total_raw_bytes,
+                raw_payload_hash=batch_hash,
             )
-        else:
-            enriched = pd.DataFrame(columns=RAW_OPEN_METEO_COLUMNS)
-
-        return self.write_bronze_parquet(
-            df=enriched,
-            ingestion_ts_utc=ingestion_ts,
-            batch_id=batch_id,
-            filename_suffix=self.mode,
-        )
+        except Exception as exc:
+            self.record_failure_manifest(
+                ingestion_ts_utc=ingestion_ts,
+                batch_id=batch_id,
+                exc=exc,
+                raw_payload_bytes=total_raw_bytes,
+            )
+            raise
 
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

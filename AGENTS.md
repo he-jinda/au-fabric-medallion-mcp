@@ -24,6 +24,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 - **Completed**:
   - [x] Phase 0: Finalised v1 `docs/PLAN.md`, `AGENTS.md`, `.gitignore`, `docs/BENCHMARK.md`, `skills/core-data-qa/SKILL.md`, and `skills/fabric-adapter/SKILL.md`.
   - [x] Phase 1: Initialised Git (`main` + orphan `data-snapshots`), pushed both branches to GitHub, scaffolded repository structure, `requirements.txt`, `.env.example`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, and `docs/LEARNING_GUIDE.md` (gitignored). Implemented `src/ingestion/` (`base_extractor.py`, `open_meteo_extractor.py`, `tfnsw_trains_extractor.py`, `tfnsw_hazards_extractor.py`), `.github/workflows/scheduled_ingest.yml`, and `tests/test_pipeline.py` (10/10 `pytest` passing + live Open-Meteo 3-year backfill 105,312 rows & incremental 288 rows verified). Configured `TFNSW_API_KEY` GitHub Secret, confirmed first green GitHub Actions `backfill` run landing Parquet snapshots onto `data-snapshots`, and closed Phase 1 self-improvement loop in `skills/core-data-qa/SKILL.md`.
+  - [x] Phase 1.5 (Hardening): Remediated peer-review findings — added gzipped raw payload archiving (`_raw_payloads/*.gz`) for ephemeral TfNSW feeds and JSON run manifests (`_manifests/*.json` for `SUCCESS`/`EMPTY`/`FAILED`) in `base_extractor.py`; implemented weekly `tfnsw_static_stops_extractor.py` (`v1/gtfs/schedule/sydneytrains`); authored `docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md` (Haversine 45 km nearest-centroid corridor rule + peak 30-min cadence); upgraded `scheduled_ingest.yml` (11x/day off-`:00` peak TfNSW, 1x/day Open-Meteo, 1x/week Static GTFS); added daily `snapshot_healthcheck.yml`; aligned `docs/PLAN.md` (deferred `Service Alerts` to v2); expanded `tests/test_pipeline.py` to 14/14 passing.
 - **Immediate Priority (Phase 2)**:
   - [ ] Implement `src/quality/contracts.py` (validation rules + `--inject-anomalies` synthetic weather injector) and Bronze → Silver/Quarantine → Gold/SCD2 local DuckDB/PySpark pipelines.
   - [ ] Execute **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `fabric/notebooks/02_silver_cleanse_quarantine.py` and populate `docs/BENCHMARK.md`.
@@ -64,11 +65,12 @@ python -m venv .venv
 source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Phase 1 ingestion (local test)
+# Phase 1 / 1.5 ingestion (local test)
 python -m src.ingestion.open_meteo_extractor --mode backfill --years 3
 python -m src.ingestion.open_meteo_extractor --mode incremental --past-days 2
 python -m src.ingestion.tfnsw_trains_extractor
 python -m src.ingestion.tfnsw_hazards_extractor
+python -m src.ingestion.tfnsw_static_stops_extractor
 
 # Run full test suite
 pytest tests/test_pipeline.py -v

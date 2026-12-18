@@ -36,3 +36,13 @@
 Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were approved by the user and applied to `skills/core-data-qa/SKILL.md`:
 - [x] **Cross-Platform IANA Timezone Dependency (`LL-002`)**: *"When using Python `zoneinfo` for UTC-to-local conversions, always pin `tzdata` in project dependencies so Windows local dev and Linux CI/Fabric produce identical DST transitions."*
 - [x] **Bronze Payload-Level Provenance & Zero-Drop Parsing (`LL-003`, `LL-004`)**: *"Compute `_raw_payload_hash` as SHA-256 of the raw API response payload (enabling Parquet dictionary compression while preserving replayability), and never silently drop malformed/partial entities during Bronze parsing — emit nullable fields/flags so Silver Quarantine performs 100% of rejection accounting."*
+
+---
+
+## Phase 1.5 Lessons (Peer-Review Hardening)
+
+### [LL-005] Hash-Only Bronze vs. True Raw Replayability & Silent 0-Row Blind Spots
+- **Error / Risk**: Storing only `_raw_payload_hash` without archiving raw bytes meant any future parser defect in ephemeral GTFS-R v2 Protobuf or Live Traffic GeoJSON could not be replayed; similarly, skipping Parquet writes on 0-row feeds without writing a run manifest made `EMPTY` feeds indistinguishable from missed/failed runs.
+- **Root Cause**: Treating parsed Bronze Parquet + payload hash as sufficient for replayability, and coupling observability strictly to non-empty data outputs.
+- **Fix**: Persisted deterministic gzipped raw payloads (`_raw_payloads/*.gz`) for ephemeral TfNSW sources and wrote `< 1 KB` JSON run manifests (`_manifests/*.json`) on every `SUCCESS`, `EMPTY`, and `FAILED` run, backed by a daily freshness/manifest healthcheck workflow (`snapshot_healthcheck.yml`).
+- **Target Skill**: Candidate guardrail for Phase 2 review (`skills/core-data-qa/SKILL.md`).

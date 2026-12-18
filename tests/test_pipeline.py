@@ -1,4 +1,4 @@
-"""Phase 1 unit tests for Bronze ingestion extractors and core guardrails.
+"""Phase 1 & 1.5 unit tests for Bronze ingestion extractors and core guardrails.
 
 Covers:
 - Secret hygiene (header redaction, MissingSecretError on absent TFNSW_API_KEY)
@@ -6,12 +6,18 @@ Covers:
 - Australia/Sydney AEDT -> AEST DST fallback boundary preservation
 - TfNSW Sydney Trains GTFS-R v2 Protobuf decoding (valid + partial/dirty feeds)
 - TfNSW Live Traffic Hazards GeoJSON decoding ([lon, lat] order + dirty records)
+- TfNSW Sydney Trains Static GTFS ZIP parsing (stops + route_line + parent propagation)
+- True Bronze replayability (gzipped raw payload archiving for ephemeral TfNSW feeds)
+- Run manifest observability for SUCCESS, EMPTY, and FAILED runs (without secret leakage)
 - Mandatory Bronze audit columns and ingestion_date=YYYY-MM-DD Parquet layout
 """
 
 from __future__ import annotations
 
+import gzip
+import io
 import json
+import zipfile
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -24,6 +30,7 @@ from google.transit import gtfs_realtime_pb2
 from src.ingestion.base_extractor import (
     MissingSecretError,
     sanitize_headers,
+    sha256_bytes,
     to_sydney_iso,
 )
 from src.ingestion.open_meteo_extractor import (
@@ -36,6 +43,10 @@ from src.ingestion.open_meteo_extractor import (
 from src.ingestion.tfnsw_hazards_extractor import (
     TfNSWHazardsExtractor,
     main as hazards_main,
+)
+from src.ingestion.tfnsw_static_stops_extractor import (
+    TfNSWStaticStopsExtractor,
+    main as static_stops_main,
 )
 from src.ingestion.tfnsw_trains_extractor import (
     TfNSWTrainsExtractor,
@@ -68,7 +79,6 @@ def _build_sample_gtfs_protobuf() -> bytes:
     feed.header.gtfs_realtime_version = "2.0"
     feed.header.timestamp = 1760000000  # 2025-10-09T08:53:20Z (AEDT +11)
 
-    # Entity 1: Valid TripUpdate with 2 StopTimeUpdates
     e1 = feed.entity.add()
     e1.id = "trip_entity_1"
     e1.trip_update.trip.trip_id = "123A.1001.101.2.T.8.7777"
@@ -83,8 +93,8 @@ def _build_sample_gtfs_protobuf() -> bytes:
 
     stu1 = e1.trip_update.stop_time_update.add()
     stu1.stop_sequence = 1
-    stu1.stop_id = "200060"  # Central Station
-    stu1.arrival.delay = 420  # +7 min delay
+    stu1.stop_id = "200060"
+    stu1.arrival.delay = 420
     stu1.arrival.time = 1760000420
     stu1.departure.delay = 450
     stu1.departure.time = 1760000480
@@ -94,11 +104,11 @@ def _build_sample_gtfs_protobuf() -> bytes:
 
     stu2 = e1.trip_update.stop_time_update.add()
     stu2.stop_sequence = 2
-    stu2.stop_id = "215010"  # Parramatta Station
+    stu2.stop_id = "215010"
     stu2.arrival.delay = 360
     stu2.arrival.time = 1760001800
 
-    # Entity 2: Dirty/partial TripUpdate without StopTimeUpdates (must NOT be silently dropped)
+    # Dirty/partial TripUpdate without StopTimeUpdates (must NOT be silently dropped)
     e2 = feed.entity.add()
     e2.id = "trip_entity_partial"
     e2.trip_update.trip.trip_id = "999Z.PARTIAL"
@@ -136,7 +146,6 @@ def _build_sample_hazards_geojson() -> bytes:
                 },
             },
             {
-                # Dirty feature: missing id & out-of-Sydney coords (must be preserved in Bronze)
                 "type": "Feature",
                 "id": None,
                 "geometry": {
@@ -159,6 +168,48 @@ def _build_sample_hazards_geojson() -> bytes:
     return json.dumps(payload).encode("utf-8")
 
 
+def _build_sample_static_gtfs_zip() -> bytes:
+    """Create a realistic in-memory Sydney Trains static GTFS ZIP bundle."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "stops.txt",
+            (
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\n"
+                "200010,200010,Central Station,-33.8832,151.2067,1,,\n"
+                "200060,200060,Central Station Platform 16,-33.8832,151.2067,0,200010,16\n"
+                "215010,215010,Parramatta Station Platform 1,-33.8174,151.0054,0,,1\n"
+                "999999,,Unmapped Missing Coord Stop,,,0,,\n"
+            ),
+        )
+        zf.writestr(
+            "routes.txt",
+            (
+                "route_id,route_short_name,route_long_name\n"
+                "NSN_1,T1,North Shore & Western Line\n"
+                "ESI_4,T4,Eastern Suburbs & Illawarra Line\n"
+            ),
+        )
+        zf.writestr(
+            "trips.txt",
+            (
+                "route_id,service_id,trip_id\n"
+                "NSN_1,WKD,TRIP_T1_A\n"
+                "ESI_4,WKD,TRIP_T4_A\n"
+            ),
+        )
+        zf.writestr(
+            "stop_times.txt",
+            (
+                "trip_id,stop_id,stop_sequence\n"
+                "TRIP_T1_A,200060,1\n"
+                "TRIP_T1_A,215010,2\n"
+                "TRIP_T4_A,200060,1\n"
+            ),
+        )
+    return buf.getvalue()
+
+
 # ---------------------------------------------------------------------------
 # 1. Secret Hygiene & Timezone Discipline
 # ---------------------------------------------------------------------------
@@ -178,9 +229,8 @@ def test_sanitize_headers_redacts_authorization() -> None:
 
 
 def test_sydney_dst_fallback_preserves_distinct_utc_and_offsets() -> None:
-    # NSW clocks fall back on 2026-04-05 at 03:00 AEDT -> 02:00 AEST
-    ts_aedt = datetime(2026, 4, 4, 15, 0, tzinfo=timezone.utc)  # 02:00 +11:00
-    ts_aest = datetime(2026, 4, 4, 16, 0, tzinfo=timezone.utc)  # 02:00 +10:00
+    ts_aedt = datetime(2026, 4, 4, 15, 0, tzinfo=timezone.utc)
+    ts_aest = datetime(2026, 4, 4, 16, 0, tzinfo=timezone.utc)
 
     assert ts_aedt != ts_aest
     assert to_sydney_iso(ts_aedt) == "2026-04-05T02:00:00+11:00"
@@ -188,7 +238,7 @@ def test_sydney_dst_fallback_preserves_distinct_utc_and_offsets() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Open-Meteo Extractor Tests (Backfill + Incremental)
+# 2. Open-Meteo Extractor Tests (Backfill + Incremental + Manifest)
 # ---------------------------------------------------------------------------
 
 
@@ -211,7 +261,9 @@ def test_open_meteo_request_builder_backfill_and_incremental() -> None:
     assert params_inc["forecast_days"] == 1
 
 
-def test_open_meteo_extract_writes_partitioned_parquet(tmp_path: Path) -> None:
+def test_open_meteo_extract_writes_partitioned_parquet_and_manifest(
+    tmp_path: Path,
+) -> None:
     sample_payload = json.dumps(
         {
             "latitude": -33.8688,
@@ -242,9 +294,15 @@ def test_open_meteo_extract_writes_partitioned_parquet(tmp_path: Path) -> None:
 
     assert result.status == "SUCCESS"
     assert result.row_count == 2
-    assert result.output_path is not None
-    assert result.output_path.exists()
+    assert result.output_path is not None and result.output_path.exists()
+    assert result.raw_payload_path is None  # Replayable API skips raw .gz
+    assert result.manifest_path is not None and result.manifest_path.exists()
     assert f"ingestion_date={result.ingestion_date}" in str(result.output_path)
+
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["status"] == "SUCCESS"
+    assert manifest["row_count"] == 2
+    assert manifest["raw_payload_bytes"] == len(sample_payload)
 
     df = pd.read_parquet(result.output_path)
     assert MANDATORY_AUDIT_COLS.issubset(df.columns)
@@ -273,6 +331,13 @@ def test_tfnsw_trains_missing_api_key_fails_cleanly(
     with pytest.raises(MissingSecretError, match="TFNSW_API_KEY"):
         extractor.extract()
 
+    # Verify FAILED manifest was written even when secret was missing
+    manifests = list((tmp_path / "_manifests").rglob("*.json"))
+    assert len(manifests) == 1
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+    assert manifest["status"] == "FAILED"
+    assert "MissingSecretError" in manifest["error_message"]
+
     exit_code = trains_main(["--output-dir", str(tmp_path)])
     captured = capsys.readouterr()
     assert exit_code == 1
@@ -280,7 +345,7 @@ def test_tfnsw_trains_missing_api_key_fails_cleanly(
     assert "Authorization" not in captured.err
 
 
-def test_tfnsw_trains_protobuf_extract_and_auth_header(
+def test_tfnsw_trains_protobuf_extract_archives_raw_gz_and_manifest(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -298,15 +363,17 @@ def test_tfnsw_trains_protobuf_extract_and_auth_header(
     )
     result = extractor.extract()
 
-    # Verify exact TfNSW header contract
     call_kwargs = mock_session.get.call_args.kwargs
     assert call_kwargs["headers"]["Authorization"] == f"apikey {fake_key}"
     assert call_kwargs["headers"]["Accept"] == "application/x-google-protobuf"
 
-    # 2 valid stop_time_updates + 1 partial entity preserved (Zero Silent Drops)
     assert result.status == "SUCCESS"
     assert result.row_count == 3
     assert result.output_path is not None
+    assert result.raw_payload_path is not None and result.raw_payload_path.exists()
+    assert result.raw_payload_path.name.endswith(".pb.gz")
+    assert gzip.decompress(result.raw_payload_path.read_bytes()) == proto_bytes
+    assert result.manifest_path is not None and result.manifest_path.exists()
 
     df = pd.read_parquet(result.output_path)
     assert MANDATORY_AUDIT_COLS.issubset(df.columns)
@@ -317,7 +384,7 @@ def test_tfnsw_trains_protobuf_extract_and_auth_header(
     assert df["event_ts_sydney"].iloc[0].endswith("+11:00")
 
 
-def test_tfnsw_trains_http_error_never_leaks_api_key(
+def test_tfnsw_trains_http_error_never_leaks_api_key_in_error_or_manifest(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -337,6 +404,13 @@ def test_tfnsw_trains_http_error_never_leaks_api_key(
 
     assert fake_key not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
+
+    manifests = list((tmp_path / "_manifests").rglob("*.json"))
+    assert len(manifests) == 1
+    manifest_text = manifests[0].read_text(encoding="utf-8")
+    assert fake_key not in manifest_text
+    assert "<REDACTED>" in manifest_text
+    assert json.loads(manifest_text)["status"] == "FAILED"
 
 
 def test_tfnsw_trains_corrupt_protobuf_raises_value_error(tmp_path: Path) -> None:
@@ -365,7 +439,7 @@ def test_tfnsw_hazards_missing_api_key_fails_cleanly(
     assert "Authorization" not in captured.err
 
 
-def test_tfnsw_hazards_geojson_extract_preserves_dirty_rows(
+def test_tfnsw_hazards_geojson_extract_archives_raw_gz_and_preserves_dirty_rows(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -388,6 +462,9 @@ def test_tfnsw_hazards_geojson_extract_preserves_dirty_rows(
     assert result.status == "SUCCESS"
     assert result.row_count == 2
     assert result.output_path is not None
+    assert result.raw_payload_path is not None and result.raw_payload_path.exists()
+    assert result.raw_payload_path.name.endswith(".geojson.gz")
+    assert gzip.decompress(result.raw_payload_path.read_bytes()) == geojson_bytes
 
     df = pd.read_parquet(result.output_path)
     assert MANDATORY_AUDIT_COLS.issubset(df.columns)
@@ -401,7 +478,130 @@ def test_tfnsw_hazards_geojson_extract_preserves_dirty_rows(
     assert str(df["last_updated_ts_utc"].dt.tz) == "UTC"
     assert valid_row["event_ts_sydney"].endswith("+11:00")
 
-    # Dirty row (missing hazard_id + LineString outside Sydney) preserved for Silver Quarantine
     dirty_row = df[df["hazard_id"].isna()].iloc[0]
     assert dirty_row["latitude"] == pytest.approx(-35.2809)
     assert dirty_row["longitude"] == pytest.approx(149.1300)
+
+
+def test_tfnsw_hazards_empty_feed_writes_empty_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFNSW_API_KEY", "test_key_empty")
+    empty_geojson = json.dumps({"type": "FeatureCollection", "features": []}).encode("utf-8")
+
+    mock_session = MagicMock(spec=requests.Session)
+    mock_session.get.return_value = _mock_response(empty_geojson)
+
+    extractor = TfNSWHazardsExtractor(
+        output_root=tmp_path,
+        rate_limit_seconds=0,
+        session=mock_session,
+    )
+    result = extractor.extract()
+
+    assert result.status == "EMPTY"
+    assert result.row_count == 0
+    assert result.output_path is None
+    assert result.manifest_path is not None and result.manifest_path.exists()
+
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["status"] == "EMPTY"
+    assert manifest["row_count"] == 0
+    assert manifest["output_path"] is None
+    assert manifest["raw_payload_bytes"] == len(empty_geojson)
+
+
+# ---------------------------------------------------------------------------
+# 5. TfNSW Sydney Trains Static GTFS Extractor Tests
+# ---------------------------------------------------------------------------
+
+
+def test_tfnsw_static_stops_missing_api_key_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.delenv("TFNSW_API_KEY", raising=False)
+    monkeypatch.setattr("src.ingestion.base_extractor.load_dotenv", lambda: False)
+
+    exit_code = static_stops_main(["--output-dir", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "TFNSW_API_KEY" in captured.err
+    assert "Authorization" not in captured.err
+
+
+def test_tfnsw_static_stops_extract_parses_routes_and_archives_compact_gz(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    fake_key = "test_static_gtfs_key"
+    monkeypatch.setenv("TFNSW_API_KEY", fake_key)
+
+    zip_bytes = _build_sample_static_gtfs_zip()
+    mock_session = MagicMock(spec=requests.Session)
+    mock_session.get.return_value = _mock_response(zip_bytes)
+
+    extractor = TfNSWStaticStopsExtractor(
+        output_root=tmp_path,
+        rate_limit_seconds=0,
+        session=mock_session,
+    )
+    result = extractor.extract()
+
+    call_kwargs = mock_session.get.call_args.kwargs
+    assert call_kwargs["headers"]["Authorization"] == f"apikey {fake_key}"
+    assert result.status == "SUCCESS"
+    assert result.row_count == 4
+    assert result.output_path is not None and result.output_path.exists()
+    assert result.raw_payload_path is not None and result.raw_payload_path.exists()
+    assert result.raw_payload_path.name.endswith(".stops_routes.json.gz")
+    assert result.raw_payload_hash == sha256_bytes(zip_bytes)
+
+    archived_bundle = json.loads(
+        gzip.decompress(result.raw_payload_path.read_bytes()).decode("utf-8")
+    )
+    assert "stops_txt" in archived_bundle and "Central Station" in archived_bundle["stops_txt"]
+    assert "routes_txt" in archived_bundle and "North Shore" in archived_bundle["routes_txt"]
+
+    df = pd.read_parquet(result.output_path)
+    assert MANDATORY_AUDIT_COLS.issubset(df.columns)
+    assert (df["_source_system"] == "tfnsw_static_stops").all()
+
+    platform_row = df[df["stop_id"] == "200060"].iloc[0]
+    assert platform_row["route_line"] == "T1"
+    assert platform_row["route_lines"] == "T1,T4"
+    assert platform_row["latitude"] == pytest.approx(-33.8832)
+
+    # Parent station inherits routes from child platform
+    parent_row = df[df["stop_id"] == "200010"].iloc[0]
+    assert parent_row["route_lines"] == "T1,T4"
+
+    # Dirty stop with missing coordinates preserved in Bronze (Zero Silent Drops)
+    dirty_row = df[df["stop_id"] == "999999"].iloc[0]
+    assert pd.isna(dirty_row["latitude"])
+    assert pd.isna(dirty_row["longitude"])
+
+
+def test_tfnsw_static_stops_bad_zip_records_failed_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFNSW_API_KEY", "dummy_static_key")
+    mock_session = MagicMock(spec=requests.Session)
+    mock_session.get.return_value = _mock_response(b"not a valid zip file")
+
+    extractor = TfNSWStaticStopsExtractor(
+        output_root=tmp_path,
+        rate_limit_seconds=0,
+        session=mock_session,
+    )
+    with pytest.raises(ValueError, match="Invalid GTFS ZIP payload"):
+        extractor.extract()
+
+    manifests = list((tmp_path / "_manifests").rglob("*.json"))
+    assert len(manifests) == 1
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+    assert manifest["status"] == "FAILED"
+    assert "ValueError" in manifest["error_message"]
