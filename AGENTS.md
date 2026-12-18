@@ -43,18 +43,24 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 ---
 
 ## 5. Documentation Sync & Self-Improving Loop (Mandatory After Every Phase)
-A phase is NOT complete until the agent updates all five streams:
+A phase is NOT complete until the agent updates all six streams:
 1. **`AGENTS.md` (English)**: Update Section 3 (Current Project Status) and Section 6 (Key Commands).
 2. **`docs/DEVLOG.md` (English)**: Append a STAR-ready engineering log (what was built, test proof, issues resolved, trade-offs).
 3. **`docs/ADR/` (English)**: Add a concise ADR markdown file whenever a major architectural decision is made (e.g., `ADR-001-utc-keys-and-snapshot-branch.md`).
 4. **`docs/LESSONS_LEARNED.md` + Skill Self-Improvement**:
    - Log every non-trivial bug/edge case encountered as `Error -> Root Cause -> Fix`.
    - Propose **1–2 concrete guardrail upgrades** to either `skills/core-data-qa/SKILL.md` (if platform-agnostic) or `skills/fabric-adapter/SKILL.md` (if Fabric/Power BI specific) and apply upon approval.
+   - **Lessons become tests**: Each lesson that can be expressed as an assertion ships with a regression test, or names a pending test in its entry if the code does not exist yet (see `LL-007`, `LL-008`).
+   - **Skill hygiene**: When applying upgrades, also merge duplicates and delete or rewrite superseded rules — prune, don't only append.
 5. **`docs/LEARNING_GUIDE.md` (Traditional Chinese, keeping English technical terms — gitignored)**:
    - Step-by-step reproduction commands to rebuild the phase from scratch.
    - Deep-dive "Why" explanations of underlying data engineering concepts.
    - When to Use / When to Avoid (anti-patterns) and Cross-Domain Extensibility (e.g., banking, retail, AEMO).
    - Likely Sydney Data Engineer interview follow-up questions & answer outlines.
+6. **Cross-Model Review Gate**:
+   - Before a phase is marked complete — and before any ADR is marked `Accepted` — a **different AI model/platform** than the one that authored the work reviews the diff and ADRs (e.g., Antigravity authors → Claude reviews, or vice versa).
+   - The reviewer validates rules against real `data-snapshots` data where possible and reports findings as `Must fix` / `Should fix` / `Note`.
+   - Findings the author missed are logged in `docs/LESSONS_LEARNED.md` (stream 4). The human project lead decides what is accepted.
 
 ---
 

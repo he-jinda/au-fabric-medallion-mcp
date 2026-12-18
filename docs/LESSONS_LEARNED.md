@@ -52,3 +52,31 @@ Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were a
 - **Root Cause**: TfNSW shares its rail timetable feed across Sydney Trains and NSW TrainLink / depot positioning trips without pre-filtering by Greater Sydney geography or passenger-only service classes.
 - **Fix**: Keep Bronze raw and unfiltered (Zero Silent Drops), enforce ADR-002's `45.0 km` Haversine guardrail (`OUTSIDE_SYD_CORRIDORS`) in Silver/Gold, and deprioritise/exclude `Non Revenue` and `Out Of Service` labels when selecting primary `route_line` for `dim_station_scd2` in Phase 2.
 - **Target Skill**: Candidate Sydney-domain guardrail for `skills/fabric-adapter/SKILL.md`.
+
+---
+
+## Pre-Phase 2 Lessons (Cross-Model ADR Review)
+
+> Both issues below were **not** caught by the authoring agent. They surfaced only through an independent review by a different AI model plus validation against live `data-snapshots` data — the basis for the Cross-Model Review Gate added to `AGENTS.md` Section 5.
+
+### [LL-007] Distance-Only Geographic Mapping Accepted Without Real-Data Validation
+- **Error**: ADR-002 v1 assigned stations to weather corridors by Haversine nearest centroid with a 45 km cap. Run against the live `raw_tfnsw_static_stops` snapshot (377 stations), it mapped Intercity stations with materially different coastal / escarpment / mountain weather into Sydney corridors: `Wollongong` (40.8 km → `SYD_CAMPBELLTOWN`), `Gosford` (38.3 km → `SYD_HORNSBY`), `Springwood` (42.4 km → `SYD_PARRAMATTA`). Shrinking the radius to ~25 km would instead have dropped genuine T1/T5 stations (`Penrith` 29.1 km, `Richmond` 33.2 km). Evaluating eligibility per platform would also have split `Central` / `Strathfield` across two corridors because of their Intercity-only platforms.
+- **Root Cause**: The rule was designed from centroid coordinates and intuition, then marked `Accepted` without executing it against real data or listing boundary cases. A single numeric threshold cannot separate "geographically close" from "operationally and climatically in scope".
+- **Fix**: ADR-002 §2.2 revised — roll platforms up to stations (`COALESCE(parent_station, stop_id)`), require a `^T[1-9]$` line at station level, then nearest centroid with 45 km as a safety net. Validated on the same snapshot: 160 in scope, 217 `OUTSIDE_SYD_CORRIDORS`, max in-scope 33.2 km, `Central` / `Strathfield` each in a single corridor; validation numbers recorded inside the ADR.
+- **Regression Test (pending Phase 2 code)**: `tests/test_corridor_mapping.py` — assert `Wollongong`, `Gosford`, `Springwood` → `OUTSIDE_SYD_CORRIDORS`; `Penrith`, `Richmond` → `SYD_PARRAMATTA`; all platforms of `Central` share one `corridor_code`; a platform with NULL `parent_station` is treated as its own station.
+- **Target Skill**: Applied to `skills/core-data-qa/SKILL.md` (Evidence-Based Rule Acceptance).
+
+### [LL-008] De-duplication Partition Missing the Period Key for Recurring Identifiers
+- **Error**: ADR-002 v1 specified `ROW_NUMBER() OVER (PARTITION BY trip_id, stop_id ORDER BY snapshot_ts_utc DESC)` to pick the latest delay observation across a 60-day window. GTFS `trip_id` values can recur on every service day, so this would collapse the same scheduled trip from different days into one row, silently discarding ~59 days of observations per trip-stop. Separately, the column was labelled "final realised delay" although a 30-minute snapshot is still a GTFS-R *prediction*.
+- **Root Cause**: Treating a source identifier as globally unique when it is only unique within a period (service day), and naming a metric by its intended meaning rather than its measured meaning.
+- **Fix**: ADR-002 §2.3 revised — partition by `(trip_id, service_date, stop_id)` with `service_date = COALESCE(start_date, DATE(event_ts_sydney))`; renamed to `latest_observed_delay_seconds` and added `prediction_lead_minutes`, with analysis defaulting to `prediction_lead_minutes <= 15`.
+- **Regression Test (pending Phase 2 code)**: `tests/test_gold_train_delays.py` — the same `trip_id` + `stop_id` on two different service dates must yield **two** Gold rows; within one service date, the latest `snapshot_ts_utc` wins.
+- **Target Skill**: Applied to `skills/core-data-qa/SKILL.md` (Period-Scoped Identifiers).
+
+---
+
+## Applied Skill Guardrail Upgrades (Pre-Phase 2 — Approved & Merged)
+Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were approved by the user and applied to `skills/core-data-qa/SKILL.md`:
+- [x] **Evidence-Based Rule Acceptance (`LL-007`)**: *"Any mapping, classification, threshold, or join rule MUST be executed against real (or representative sample) data before being marked Accepted, with the resulting distribution and named boundary cases recorded in the ADR or PR, and the boundary cases encoded as regression tests."*
+- [x] **Period-Scoped Identifiers (`LL-008`)**: *"Before de-duplicating, merging, or windowing on a source identifier, confirm its uniqueness scope. If it can recur across periods (service days, billing cycles, batches), the partition or key MUST include the period key; name metrics by what is actually measured."*
+
