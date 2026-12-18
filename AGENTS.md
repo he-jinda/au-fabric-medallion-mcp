@@ -23,11 +23,10 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 - **Active Phase**: `Phase 2 — Medallion Transformations, Quarantine & AI A/B Benchmark`
 - **Completed**:
   - [x] Phase 0: Finalised v1 `docs/PLAN.md`, `AGENTS.md`, `.gitignore`, `docs/BENCHMARK.md`, `skills/core-data-qa/SKILL.md`, and `skills/fabric-adapter/SKILL.md`.
-  - [x] Phase 1: Initialised Git (`main` + orphan `data-snapshots`), scaffolded repository structure, `requirements.txt`, `.env.example`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, and `docs/LEARNING_GUIDE.md` (gitignored). Implemented `src/ingestion/` (`base_extractor.py`, `open_meteo_extractor.py`, `tfnsw_trains_extractor.py`, `tfnsw_hazards_extractor.py`), `.github/workflows/scheduled_ingest.yml`, and `tests/test_pipeline.py` (10/10 `pytest` passing + live Open-Meteo 3-year backfill 105,312 rows & incremental 288 rows verified).
+  - [x] Phase 1: Initialised Git (`main` + orphan `data-snapshots`), pushed both branches to GitHub, scaffolded repository structure, `requirements.txt`, `.env.example`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, and `docs/LEARNING_GUIDE.md` (gitignored). Implemented `src/ingestion/` (`base_extractor.py`, `open_meteo_extractor.py`, `tfnsw_trains_extractor.py`, `tfnsw_hazards_extractor.py`), `.github/workflows/scheduled_ingest.yml`, and `tests/test_pipeline.py` (10/10 `pytest` passing + live Open-Meteo 3-year backfill 105,312 rows & incremental 288 rows verified). Configured `TFNSW_API_KEY` GitHub Secret, confirmed first green GitHub Actions `backfill` run landing Parquet snapshots onto `data-snapshots`, and closed Phase 1 self-improvement loop in `skills/core-data-qa/SKILL.md`.
 - **Immediate Priority (Phase 2)**:
   - [ ] Implement `src/quality/contracts.py` (validation rules + `--inject-anomalies` synthetic weather injector) and Bronze → Silver/Quarantine → Gold/SCD2 local DuckDB/PySpark pipelines.
   - [ ] Execute **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `fabric/notebooks/02_silver_cleanse_quarantine.py` and populate `docs/BENCHMARK.md`.
-  - [ ] Verify GitHub Repository Secret `TFNSW_API_KEY` is configured and confirm first automated `scheduled_ingest.yml` run commits Parquet snapshots to `data-snapshots`.
 
 ---
 

@@ -32,7 +32,7 @@
 
 ---
 
-## Proposed Skill Guardrail Upgrades (Pending User Approval)
-Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails are proposed for addition to `skills/core-data-qa/SKILL.md`:
-1. **Cross-Platform IANA Timezone Dependency**: *"When using Python `zoneinfo` for UTC-to-local conversions, always pin `tzdata` in project dependencies so Windows local dev and Linux CI/Fabric produce identical DST transitions."*
-2. **Bronze Payload-Level Provenance & Zero-Drop Parsing**: *"Compute `_raw_payload_hash` as SHA-256 of the raw API response payload (enabling Parquet dictionary compression while preserving replayability), and never silently drop malformed/partial entities during Bronze parsing — emit nullable fields/flags so Silver Quarantine performs 100% of rejection accounting."*
+## Applied Skill Guardrail Upgrades (Phase 1 — Approved & Merged)
+Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were approved by the user and applied to `skills/core-data-qa/SKILL.md`:
+- [x] **Cross-Platform IANA Timezone Dependency (`LL-002`)**: *"When using Python `zoneinfo` for UTC-to-local conversions, always pin `tzdata` in project dependencies so Windows local dev and Linux CI/Fabric produce identical DST transitions."*
+- [x] **Bronze Payload-Level Provenance & Zero-Drop Parsing (`LL-003`, `LL-004`)**: *"Compute `_raw_payload_hash` as SHA-256 of the raw API response payload (enabling Parquet dictionary compression while preserving replayability), and never silently drop malformed/partial entities during Bronze parsing — emit nullable fields/flags so Silver Quarantine performs 100% of rejection accounting."*

@@ -39,6 +39,8 @@ To answer how Greater Sydney weather impacts Sydney Trains delays and Live Traff
 - **Live Open-Meteo 3-Year Backfill (`--mode backfill --years 3`)**: **105,312 rows** across 4 corridors (`2023-12-13 00:00Z` to `2026-12-13 23:00Z`, 26,328 rows/corridor, **0 nulls** across all 5 weather metrics) compressed to **1.05 MB** Snappy Parquet.
 - **DST Verification**: Confirmed live backfill preserved `2026-04-04T15:00:00Z -> 2026-04-05T02:00:00+11:00` (AEDT) and `2026-04-04T16:00:00Z -> 2026-04-05T02:00:00+10:00` (AEST) as distinct UTC keys.
 - **Repository Hygiene**: Verified `git check-ignore` blocks `.venv/`, `data/bronze/*`, `*.parquet`, and `docs/LEARNING_GUIDE.md`.
+- **End-to-End CI Activation**: Pushed `main` and orphan `data-snapshots` to GitHub, configured `TFNSW_API_KEY` Repository Secret, and verified a green `workflow_dispatch` (`open_meteo_mode=backfill`) execution of `.github/workflows/scheduled_ingest.yml` committing live Open-Meteo + TfNSW Trains + TfNSW Hazards Parquet snapshots exclusively to `data-snapshots`.
+- **Self-Improvement Loop Closed**: Promoted 2 approved Phase 1 guardrails (`LL-002` `tzdata` pinning; `LL-003`/`LL-004` payload-level `_raw_payload_hash` and zero-drop Bronze parsing) into `skills/core-data-qa/SKILL.md`.
 
 ### Key Trade-Offs
 - **Payload-Level `_raw_payload_hash`**: Hashing raw HTTP response bytes per API call instead of per-row unique hashes leverages Parquet dictionary/RLE encoding (keeping 105k rows at 1.05 MB for Git snapshot efficiency) while retaining full Bronze payload provenance.
