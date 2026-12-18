@@ -66,4 +66,13 @@ Harden Phase 1 before the 60-day snapshot window progresses so Bronze is genuine
 
 ### Result & Verification Proof
 - **Expanded Unit Test Suite**: `pytest tests/test_pipeline.py -v` -> **14 passed in 0.92s** (verifying lossless `.pb.gz`/`.geojson.gz` decompression, `EMPTY` & `FAILED` manifest creation without API key leakage, Static GTFS route linkage & parent propagation, and bad-ZIP error handling).
+- **Live End-to-End CI Verification (`origin/data-snapshots` commit `4f73e54`)**:
+  - `scheduled_ingest.yml` Run #2 (`open_meteo_mode=none`, `run_static_gtfs=true`) -> **Success (38s)**:
+    - `raw_tfnsw_train_trip_updates`: **1,073 rows** (`35.3 KB` Parquet, `13.0 KB` `.pb.gz`, `770 B` manifest).
+    - `raw_tfnsw_traffic_hazards`: **56 rows** (`147.6 KB` Parquet, `83.6 KB` `.geojson.gz`, `767 B` manifest).
+    - `raw_tfnsw_static_stops`: **1,213 rows** (`1,172` with routes; `65.9 KB` Parquet, `30.4 KB` `.stops_routes.json.gz`, `754 B` manifest).
+  - `snapshot_healthcheck.yml` Run #1 (`max_age_hours=24`) -> **Success (11s)**: confirmed `0.02h` commit freshness and `SUCCESS=1, EMPTY=0, FAILED=0` across all 3 TfNSW sources.
+- **Live Data Discovery (Feeding into Phase 2)**:
+  - Live inspection of `raw_tfnsw_static_stops` confirmed regional stations (e.g., `Albury Station`, `Aberdeen Station`) appear inside the `sydneytrains` static bundle — directly validating ADR-002's `45.0 km` Haversine corridor guardrail (`OUTSIDE_SYD_CORRIDORS`).
+  - Observed non-passenger labels (`Non Revenue`, `Out Of Service`) sorting alphabetically ahead of revenue lines (e.g., `Allawah Station`: `Non Revenue,Out Of Service,SCO,T4`); logged as `LL-006` so Phase 2 Gold `dim_station_scd2` prioritises passenger lines (`T1–T9`, `SCO`, `CCN`, `BMT`) for primary `route_line`.
 - **Projected 60-Day Git Storage**: Based on measured live `origin/data-snapshots` sizes, 11x/day peak capture + `.gz` raw archives + manifests projects to ~`4–5 MB/day` (~`260–300 MB` over 60 days), well within GitHub repository limits.

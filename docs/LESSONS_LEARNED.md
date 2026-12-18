@@ -46,3 +46,9 @@ Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were a
 - **Root Cause**: Treating parsed Bronze Parquet + payload hash as sufficient for replayability, and coupling observability strictly to non-empty data outputs.
 - **Fix**: Persisted deterministic gzipped raw payloads (`_raw_payloads/*.gz`) for ephemeral TfNSW sources and wrote `< 1 KB` JSON run manifests (`_manifests/*.json`) on every `SUCCESS`, `EMPTY`, and `FAILED` run, backed by a daily freshness/manifest healthcheck workflow (`snapshot_healthcheck.yml`).
 - **Target Skill**: Candidate guardrail for Phase 2 review (`skills/core-data-qa/SKILL.md`).
+
+### [LL-006] Live TfNSW `sydneytrains` Static GTFS Contains Regional Stations & Non-Revenue Route Labels
+- **Error / Risk**: Live inspection of `raw_tfnsw_static_stops` (1,213 rows landed on `data-snapshots` commit `4f73e54`) revealed two real-world data quirks: (1) far-regional stations like `Albury Station (-36.08, 146.92)` and `Aberdeen Station (-32.16, 150.89)` are bundled in `v1/gtfs/schedule/sydneytrains`; and (2) operational route labels (`Non Revenue`, `Out Of Service`) sort alphabetically ahead of passenger lines (e.g., `Allawah Station` -> `Non Revenue,Out Of Service,SCO,T4`), causing naïve alphabetical first-pick to assign `route_line = "Non Revenue"`.
+- **Root Cause**: TfNSW shares its rail timetable feed across Sydney Trains and NSW TrainLink / depot positioning trips without pre-filtering by Greater Sydney geography or passenger-only service classes.
+- **Fix**: Keep Bronze raw and unfiltered (Zero Silent Drops), enforce ADR-002's `45.0 km` Haversine guardrail (`OUTSIDE_SYD_CORRIDORS`) in Silver/Gold, and deprioritise/exclude `Non Revenue` and `Out Of Service` labels when selecting primary `route_line` for `dim_station_scd2` in Phase 2.
+- **Target Skill**: Candidate Sydney-domain guardrail for `skills/fabric-adapter/SKILL.md`.
