@@ -1,6 +1,6 @@
 # ADR-002: Static GTFS Cadence, Station-to-Corridor Join Rule & Peak Sampling Observability
 
-- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift)*
+- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift; §2.3 continuous daytime cadence, §2.4 hazards Parquet de-duplication & completeness metric, §3 storage after cross-model review of `docs/proposals/2026-12-19-pre-phase2-proposal.md`)*
 - **Date**: 2026-12-19
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`)
 - **Related Docs**: `docs/PLAN.md`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `skills/core-data-qa/SKILL.md`
@@ -57,11 +57,18 @@ The rule is evaluated at **station level**, never per platform, and applied in t
 
 **Why nearest centroid rather than route-based corridor assignment?** Major interchanges (Central, Redfern, Strathfield, Parramatta) serve 4–8 lines, which would force arbitrary tie-breaks; rainfall and wind correlate with physical location. T-lines are used only as an **eligibility filter**, not as the assignment key.
 
-### 2.3 Peak 30-Minute Sampling Cadence & Latest Observed Delay Semantics
-- Upgrade live TfNSW capture (`tfnsw_trains_extractor` + `tfnsw_hazards_extractor`) from 3x/day to **11x/day** across a **60-day target window**:
-  - **AM Peak**: Every 30 minutes (`07:07, 07:37, 08:07, 08:37, 09:07` AEDT / `06:07–08:07` AEST) — 5 runs.
-  - **PM Peak**: Every 30 minutes (`16:37, 17:07, 17:37, 18:07, 18:37` AEDT / `15:37–17:37` AEST) — 5 runs.
-  - **Daily Reconciliation**: `23:07` AEDT / `22:07` AEST — 1 run (also triggers daily Open-Meteo `incremental`, and on Sundays triggers weekly Static GTFS).
+### 2.3 Continuous Daytime 30-Minute Sampling Cadence & Latest Observed Delay Semantics
+- **Capture window**: live TfNSW capture runs **30x/day** across a **60-day target window (2026-12-18 → ~2027-02-16, after which the schedule is disabled and `data-snapshots` is frozen)**:
+  - `06:37` AEDT — pre-peak run that absorbs scheduler delay.
+  - `07:07 → 18:37` AEDT every 30 minutes — AM Peak, **midday off-peak**, and PM Peak (24 runs).
+  - `19:07, 20:07, 21:07, 22:07` AEDT hourly — evening off-peak (4 runs).
+  - `23:07` AEDT — Daily Reconciliation (also triggers daily Open-Meteo `incremental`, and on Sundays UTC the weekly Static GTFS).
+- **Why continuous rather than peak-only (supersedes the earlier 11x/day peak-only cadence)**:
+  - *Control group*: peak-only data cannot separate a rain effect from a peak effect. Midday and evening snapshots enable a rain/dry × peak/off-peak comparison and add rainy-hour samples.
+  - *Measured scheduler behaviour (2026-12-19 AM, first scheduled morning)*: 5 slots scheduled (`20:07–22:07` UTC), 4 runs started (`20:36, 21:12, 22:07, 22:33` UTC) — roughly 30 minutes late with 26–55 minute gaps and one slot not observed. GitHub cron cannot guarantee a precise peak cadence, so the window starts early and samples continuously; a single dropped slot then costs little. Analysis MUST use `snapshot_ts_utc` from the data, never the nominal slot time.
+- **Per-source cadence**:
+  - **Sydney Trains GTFS-R**: every run (predictions change continuously).
+  - **Live Traffic Hazards**: ~hourly. Captured only when the last completed (`SUCCESS`/`EMPTY`) hazards manifest on `data-snapshots` is `>= 45` minutes old (`src/ingestion/cadence.py`, `HAZARDS_MIN_INTERVAL_MINUTES`). The gate is manifest-driven, not tied to which cron fired, so a delayed or dropped slot self-heals on the next run; it fails open (any error ⇒ capture). Hourly is sufficient for `fact_traffic_hazards` (hazard × hour) because incidents carry `created` / `lastUpdated` timestamps. *Stated limitation*: an incident that opens and closes entirely between two captures (< ~60 minutes) may be missed.
 - Use off-`:00` minute triggers (`:07`, `:37`) to avoid GitHub Actions top-of-hour cron queue spikes.
 - Keep `silver_train_delays` merge key as `(trip_id, stop_id, snapshot_ts_utc)` (retaining full snapshot progression).
 - **Service-day-aware latest observation**: GTFS `trip_id` values can recur across service days, so the Gold de-duplication partition MUST include the service date:
@@ -75,17 +82,17 @@ The rule is evaluated at **station level**, never per platform, and applied in t
 
 ### 2.4 True Bronze Replayability, Run Manifests & Freshness Monitoring
 - **Raw Payload Archiving**: Ephemeral TfNSW extractors persist gzipped raw payloads (`_raw_payloads/<table_name>/ingestion_date=YYYY-MM-DD/*.{pb,geojson,stops_routes.json}.gz`) alongside Bronze Parquet. Open-Meteo does not archive raw JSON because Open-Meteo Archive API is natively replayable on demand.
+- **No double storage of raw hazards properties**: Inspection of a live hazards Parquet showed `128 KB` of `147 KB` was a single `raw_properties_json` column duplicating content already held losslessly in the `.geojson.gz`. From 2026-12-19 the hazards Parquet omits that column whenever the raw payload is archived (it is retained automatically if archiving is disabled) and uses ZSTD: `147.7 KB → 16.3 KB` on the same 54-row payload, with all structured columns byte-for-byte identical. *Schema note for Silver*: hazards Bronze files written before this change carry the extra `raw_properties_json` column — read with union-by-name and ignore it; build quarantine `raw_payload_json` from the Bronze row (or replay from `.geojson.gz`).
 - **Run Manifests**: `BaseExtractor` writes a `< 1 KB` JSON manifest to `_manifests/ingestion_date=YYYY-MM-DD/<table_name>_<batch_id>.json` for **every** execution (`SUCCESS`, `EMPTY`, and `FAILED`), enabling direct ingestion into Phase 2 `audit_pipeline_runs`.
-- **Freshness Health Check**: Add `.github/workflows/snapshot_healthcheck.yml` running daily to assert that `data-snapshots` received a fresh commit within the last 24 hours and report any `FAILED` manifests.
+- **Freshness Health Check**: Add `.github/workflows/snapshot_healthcheck.yml` running daily to assert that `data-snapshots` received a fresh commit within the last 24 hours and report any `FAILED` manifests. It also reports **capture completeness** — completed runs vs scheduled slots per 24 h (30 Trains, ~17 Hazards) — as a warning-level metric and job summary, since scheduler drops are expected and are themselves a reportable data-quality statistic.
 
 ### 2.5 v1 Scope Alignment (`Service Alerts` Deferred to v2)
 - Defer `Sydney Trains Service Alerts (v2, Protobuf)` explicitly to v2 alongside AEMO in `docs/PLAN.md` so Section 2 endpoints match Section 4 Bronze/Silver/Gold schemas 1-to-1 with zero orphaned specifications.
 
 ### 2.6 AEST Cadence Drift (Amends `ADR-001` §3)
-- Cron runs in UTC and is anchored to AEDT (`UTC+11`). From the first Sunday in April (AEST, `UTC+10`) every run shifts 1 hour earlier:
-  - AM runs become `06:07–08:07` AEST → `06:07` and `06:37` fall before AM Peak (`07:00`).
-  - PM runs become `15:37–17:37` AEST → `15:37` and `16:07` fall before PM Peak (`16:30`).
-  - i.e. 4 of 10 peak runs land in `OFF_PEAK` during AEST.
+- Cron runs in UTC and is anchored to AEDT (`UTC+11`). From the first Sunday in April (AEST, `UTC+10`) every run shifts 1 hour earlier: the 30-minute window becomes `05:37 → 17:37` AEST and the hourly evening runs `18:07 → 22:07` AEST.
+  - AM Peak (`07:00–09:30`) stays fully covered at 30 minutes.
+  - PM Peak (`16:30–19:00`) is covered at 30 minutes until `18:07`; there is no `18:37` run, the next is `19:07`.
 - **v1 impact: none.** The 60-day capture window (from 2026-12-18 to ~2027-02-16) lies entirely within AEDT (AEST begins 2027-04-04).
 - **If capture extends past April**: either add AEST-anchored cron lines (+1 hour) gated on the Sydney UTC offset, or accept the drift — `dim_time_hour` classifies peak bands from `event_ts_sydney`, so off-peak runs are labelled correctly, not mis-attributed.
 
@@ -93,7 +100,9 @@ The rule is evaluated at **station level**, never per platform, and applied in t
 
 ## 3. Consequences & FinOps Impact
 
-- **Estimated Git Storage Footprint (Based on Measured Live Snapshot Sizes)**:
-  - Measured live off-peak baseline on `data-snapshots`: Trains Parquet `34 KB`, Hazards Parquet `143 KB`.
-  - Projected peak-adjusted average (Trains + Hazards Parquet + `.gz` raw payloads + manifests): ~`350–450 KB/run` × `11 runs/day` ≈ **`4–5 MB/day`** (~`130–150 MB` over 30 days, ~`260–300 MB` over 60 days — comfortably below GitHub's 1 GB soft limit).
-- **Trade-Off**: Every 30 minutes captures 2–5 observations per peak train trip without creating the 1,200+ binary commits of a 15-minute cadence. For production multi-year retention, `BaseExtractor.output_root` swaps directly to ADLS Gen2 / OneLake Files with zero parser changes.
+- **Estimated Git Storage Footprint (measured on live `data-snapshots`, Saturday 2026-12-19 AM peak)**:
+  - Trains: Parquet `~64 KB` + `.pb.gz` `~36 KB` ≈ `100 KB` per run (3,493–3,761 rows).
+  - Hazards (after de-duplication): Parquet `~16 KB` + `.geojson.gz` `~84 KB` ≈ `100 KB` per capture (previously `~231 KB`).
+  - `30 × 100 KB + ~17 × 100 KB + manifests` ≈ **`~4.7 MB/day` on the Saturday baseline**. The baseline was measured on a weekend; applying a `1.3–1.5×` weekday factor to Trains gives **`~5–6 MB/day` ≈ `300–370 MB` over 60 days**, below GitHub's 1 GB soft limit. Re-measure on the first weekday and update this figure.
+  - Git history never shrinks when files are deleted, so there is no rolling retention: the branch only grows until the capture window ends, then the schedule is disabled and the branch is frozen (no orphan-squash required at this size).
+- **Trade-Off**: Every 30 minutes captures 2–5 observations per train trip (~1,800 commits over 60 days) without the 3,000+ binary commits of a 15-minute cadence. For production multi-year retention, `BaseExtractor.output_root` swaps directly to ADLS Gen2 / OneLake Files with zero parser changes.

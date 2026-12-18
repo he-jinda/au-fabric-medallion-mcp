@@ -48,7 +48,7 @@ Two foundational engineering challenges emerge immediately in Phase 1 when combi
 ### Trade-Offs & Mitigations
 - **GitHub Actions Cron Drift across AEDT/AEST**: GitHub Actions `schedule` cron expressions run strictly in UTC and do not auto-adjust for NSW DST.
   - *Mitigation*: Cron triggers are anchored to AEDT (`UTC+11`) peak commute windows (`21:00`, `06:30`, `12:00` UTC ≈ `08:00`, `17:30`, `23:00` AEDT / `07:00`, `16:30`, `22:00` AEST), which still fall cleanly inside Sydney AM Peak (`07:00–09:30`), PM Peak (`16:30–19:00`), and Late Evening Reconciliation year-round. This is explicitly documented in `scheduled_ingest.yml`.
-  - *Amendment note (2026-12-19)*: The "year-round inside peak" statement applies only to the original 3x/day schedule above. `ADR-002` §2.3 replaced it with an 11x/day 30-minute peak cadence, which does drift partially outside the peak windows during AEST; see `ADR-002` §2.6. The original text is retained unchanged as the historical decision record.
+  - *Amendment note (2026-12-19)*: The "year-round inside peak" statement applies only to the original 3x/day schedule above. `ADR-002` §2.3 replaced it (first with an 11x/day peak cadence, then with a 30x/day continuous daytime cadence), whose slots shift 1 hour earlier during AEST; see `ADR-002` §2.6. The original text is retained unchanged as the historical decision record.
 - **Git Storage Ceiling**: Git is not an object store for multi-gigabyte lakes.
   - *Mitigation*: Parquet files use Snappy compression and are scoped to a 30–60 day portfolio capture window (< 150 MB total). For production scale (> 1 GB), this branch target swaps cleanly to ADLS Gen2 / OneLake via the same `BaseExtractor` output interface.
 

@@ -80,3 +80,21 @@ Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were a
 - [x] **Evidence-Based Rule Acceptance (`LL-007`)**: *"Any mapping, classification, threshold, or join rule MUST be executed against real (or representative sample) data before being marked Accepted, with the resulting distribution and named boundary cases recorded in the ADR or PR, and the boundary cases encoded as regression tests."*
 - [x] **Period-Scoped Identifiers (`LL-008`)**: *"Before de-duplicating, merging, or windowing on a source identifier, confirm its uniqueness scope. If it can recur across periods (service days, billing cycles, batches), the partition or key MUST include the period key; name metrics by what is actually measured."*
 
+---
+
+## Phase 1.6 Lessons (Capture Window & Hazards Cadence)
+
+### [LL-009] Raw Payload Silently Stored Twice — Diagnose Size by Column Before Optimising
+- **Error**: Hazards Bronze cost `~231 KB` per run for ~55 rows. The reviewing model attributed the size to GeoJSON polyline geometry; the authoring estimate assumed payload-hash de-duplication would help. Both were wrong: 5 consecutive runs produced 5 different payload hashes, and Parquet column metadata showed `raw_properties_json` alone was `128 KB` of `147 KB`, duplicating the archived `.geojson.gz`.
+- **Root Cause**: Phase 1.5 added raw `.gz` archiving for replayability without removing the earlier per-row raw JSON column that served the same purpose; size hypotheses were proposed from intuition rather than measurement.
+- **Fix**: Omit `raw_properties_json` when the raw payload is archived (retain it when archiving is off) and write hazards with ZSTD — `147.7 KB → 16.3 KB` on the same payload, structured columns identical.
+- **Regression Test**: `test_tfnsw_hazards_geojson_extract_archives_raw_gz_and_preserves_dirty_rows` (column absent, ZSTD) and `test_tfnsw_hazards_keeps_raw_properties_when_raw_archive_disabled`.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"Store each raw payload exactly once per layer; before optimising storage, measure size per column/file rather than guessing."* (pending approval)
+
+### [LL-010] Scheduler Slots Are Not Guaranteed — Gate on Stored State, and Beware Unrepresentative Samples
+- **Error / Risk**: On the first scheduled morning GitHub cron ran 4 of 5 slots, ~30 minutes late (gaps 26–55 min). A first design for hourly hazards keyed on the cron string (`:07` runs only) would have left a 2-hour hole whenever a `:07` slot was dropped, and would break silently if the cron text were reformatted. Separately, the storage estimate was measured on a Saturday and understated weekday volumes.
+- **Root Cause**: Treating "which trigger fired" and "nominal slot time" as reliable facts, and extrapolating from a single unrepresentative sample.
+- **Fix**: Hazards cadence is decided from the last completed run manifest (`src/ingestion/cadence.py`, fail-open); analysis uses `snapshot_ts_utc`, never nominal slot times; capture completeness is reported daily; storage estimates carry a weekday factor and a re-measure follow-up.
+- **Regression Test**: `test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot`, `test_cadence_ignores_failed_runs_other_tables_and_corrupt_manifests`, `test_cadence_cli_prints_only_true_or_false`.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"Scheduling decisions (run/skip a source) must be derived from persisted run state, not from trigger identity or wall-clock assumptions, and must fail open."* (pending approval)
+

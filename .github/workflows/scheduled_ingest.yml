@@ -25,24 +25,29 @@ on:
     #   - AEST (UTC+10): First Sunday in April   -> First Sunday in October
     #
     # Off-:00 minute marks (:07 / :37) avoid GitHub Actions top-of-hour queue
-    # congestion. Peak 30-minute TfNSW cadence (11x/day over 60 days) enables
-    # tracking final observed train arrival delays per (trip_id, stop_id) in
-    # Gold (see ADR-002):
+    # congestion. Measured on 2026-12-19: scheduled runs start ~30 min late and
+    # are occasionally dropped, so the window starts at 06:37 AEDT and samples
+    # continuously rather than relying on precise peak-only slots (see ADR-002).
     #
-    #   AM Peak (5 runs, every 30 min):
-    #     - '7,37 20-21 * * *' -> 07:07, 07:37, 08:07, 08:37 AEDT (06:07-07:37 AEST)
-    #     - '7 22 * * *'       -> 09:07 AEDT (08:07 AEST)
-    #   PM Peak (5 runs, every 30 min):
-    #     - '37 5 * * *'       -> 16:37 AEDT (15:37 AEST)
-    #     - '7,37 6-7 * * *'   -> 17:07, 17:37, 18:07, 18:37 AEDT (16:07-17:37 AEST)
-    #   Daily Reconciliation (1 run — also triggers Open-Meteo incremental,
-    #   and on Sundays UTC triggers weekly Sydney Trains Static GTFS):
-    #     - '7 12 * * *'       -> 23:07 AEDT (22:07 AEST)
+    # 30 runs/day (AEDT; every slot is 1 hour earlier during AEST):
+    #   - '37 19 * * *'      -> 06:37                          (pre-peak, absorbs cron delay)
+    #   - '7,37 20-23 * * *' -> 07:07 ... 10:37 every 30 min   (AM Peak + shoulder)
+    #   - '7,37 0-7 * * *'   -> 11:07 ... 18:37 every 30 min   (midday off-peak control + PM Peak)
+    #   - '7 8-11 * * *'     -> 19:07, 20:07, 21:07, 22:07     (evening off-peak, hourly)
+    #   - '7 12 * * *'       -> 23:07 Daily Reconciliation     (also Open-Meteo incremental,
+    #                                                           and Static GTFS on Sundays UTC)
+    #
+    # Sources per run:
+    #   - Sydney Trains GTFS-R: every run.
+    #   - Live Traffic Hazards: only when the last completed hazards capture on
+    #     data-snapshots is >= HAZARDS_MIN_INTERVAL_MINUTES old (~hourly). This is
+    #     decided from run manifests (src/ingestion/cadence.py), NOT from which
+    #     cron fired, so a delayed/dropped slot self-heals on the next run.
     # =========================================================================
-    - cron: "7,37 20-21 * * *"
-    - cron: "7 22 * * *"
-    - cron: "37 5 * * *"
-    - cron: "7,37 6-7 * * *"
+    - cron: "37 19 * * *"
+    - cron: "7,37 20-23 * * *"
+    - cron: "7,37 0-7 * * *"
+    - cron: "7 8-11 * * *"
     - cron: "7 12 * * *"
 
 permissions:
@@ -88,6 +93,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Checkout isolated data-snapshots branch (read manifests for cadence gate; commit target)
+        uses: actions/checkout@v4
+        with:
+          ref: data-snapshots
+          path: snapshots
+          fetch-depth: 1
+
       - name: Run Bronze extractors (preserve manifests even on partial failure)
         id: extract
         working-directory: code
@@ -97,6 +109,8 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
           INPUT_OPEN_METEO_MODE: ${{ inputs.open_meteo_mode || 'none' }}
           INPUT_RUN_STATIC_GTFS: ${{ inputs.run_static_gtfs || 'false' }}
+          HAZARDS_MIN_INTERVAL_MINUTES: "45"
+          SNAPSHOTS_BRONZE: ${{ github.workspace }}/snapshots/bronze
         run: |
           set -uo pipefail
           STAGING_DIR="${RUNNER_TEMP}/bronze_staging"
@@ -117,12 +131,27 @@ jobs:
           elif [ "${OPEN_METEO_MODE}" = "incremental" ]; then
             python -m src.ingestion.open_meteo_extractor --mode incremental --past-days 2 --output-dir "${STAGING_DIR}" || ANY_FAILED=1
           else
-            echo "[open_meteo] Skipped on peak TfNSW-only snapshot slot."
+            echo "[open_meteo] Skipped (runs on the daily reconciliation slot or via workflow_dispatch)."
           fi
 
-          # 2. Always capture ephemeral TfNSW live feeds (Parquet + raw .gz + manifests)
+          # 2. Always capture the ephemeral Sydney Trains feed (Parquet + raw .pb.gz + manifest)
           python -m src.ingestion.tfnsw_trains_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
-          python -m src.ingestion.tfnsw_hazards_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
+
+          # 2b. Live Traffic Hazards ~hourly: manifest-driven cadence gate (fail-open).
+          #     Manual dispatch always captures. Anything other than an explicit
+          #     "false" from the gate (including errors) captures.
+          RUN_HAZARDS="true"
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
+            RUN_HAZARDS="$(python -m src.ingestion.cadence \
+              --bronze-root "${SNAPSHOTS_BRONZE}" \
+              --table-name raw_tfnsw_traffic_hazards \
+              --min-interval-minutes "${HAZARDS_MIN_INTERVAL_MINUTES}" || echo true)"
+          fi
+          if [ "${RUN_HAZARDS}" != "false" ]; then
+            python -m src.ingestion.tfnsw_hazards_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
+          else
+            echo "[tfnsw_hazards] Skipped (last completed capture < ${HAZARDS_MIN_INTERVAL_MINUTES} min ago)."
+          fi
 
           # 3. Weekly Static GTFS stops (Sundays at daily reconciliation slot, or manual dispatch)
           UTC_DOW="$(date -u +%u)"  # 1=Mon .. 7=Sun
@@ -140,13 +169,6 @@ jobs:
           fi
 
           echo "any_failed=${ANY_FAILED}" >> "${GITHUB_OUTPUT}"
-
-      - name: Checkout isolated data-snapshots branch
-        uses: actions/checkout@v4
-        with:
-          ref: data-snapshots
-          path: snapshots
-          fetch-depth: 1
 
       - name: Stage and commit Parquet snapshots, raw .gz & manifests to data-snapshots
         working-directory: snapshots

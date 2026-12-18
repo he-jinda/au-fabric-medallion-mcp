@@ -76,3 +76,34 @@ Harden Phase 1 before the 60-day snapshot window progresses so Bronze is genuine
   - Live inspection of `raw_tfnsw_static_stops` confirmed regional stations (e.g., `Albury Station`, `Aberdeen Station`) appear inside the `sydneytrains` static bundle — directly validating ADR-002's `45.0 km` Haversine corridor guardrail (`OUTSIDE_SYD_CORRIDORS`).
   - Observed non-passenger labels (`Non Revenue`, `Out Of Service`) sorting alphabetically ahead of revenue lines (e.g., `Allawah Station`: `Non Revenue,Out Of Service,SCO,T4`); logged as `LL-006` so Phase 2 Gold `dim_station_scd2` prioritises passenger lines (`T1–T9`, `SCO`, `CCN`, `BMT`) for primary `route_line`.
 - **Projected 60-Day Git Storage**: Based on measured live `origin/data-snapshots` sizes, 11x/day peak capture + `.gz` raw archives + manifests projects to ~`4–5 MB/day` (~`260–300 MB` over 60 days), well within GitHub repository limits.
+
+---
+
+## Phase 1.6: Continuous Capture Window, Self-Healing Hazards Cadence & Storage De-duplication
+- **Date**: 2026-12-19
+- **Status**: Completed (cross-model reviewed per `AGENTS.md` §5.6; proposal and review trail in `docs/proposals/2026-12-19-pre-phase2-proposal.md`)
+
+### Situation
+The first scheduled morning of the 11x/day peak-only cadence exposed three problems: (1) peak-only sampling has no off-peak control group, so a rain effect cannot be separated from a peak effect; (2) GitHub cron delivered 4 of 5 AM slots, ~30 minutes late with 26–55 minute gaps; (3) hazards snapshots cost `~231 KB` per run for ~55 rows and dominated storage.
+
+### Task
+Widen the capture window without exceeding Git storage limits, make lower-frequency hazards capture robust to delayed/dropped cron slots, and make capture completeness observable — without touching the trains/weather/static extractors mid-capture.
+
+### Action
+- **Schedule (`scheduled_ingest.yml`)**: 30 runs/day — `06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, `23:07` AEDT. `data-snapshots` is now checked out *before* extraction so the job can read prior manifests.
+- **Manifest-driven cadence gate (`src/ingestion/cadence.py`)**: hazards are captured only when the last completed (`SUCCESS`/`EMPTY`) hazards manifest is `>= 45` minutes old. The decision depends on stored state, not on which cron fired, so a dropped slot self-heals on the next run; any error fails open (capture). Manual dispatch always captures.
+- **Hazards Parquet de-duplication**: column-level inspection showed `raw_properties_json` was `128 KB` of `147 KB` and duplicated the archived `.geojson.gz`. The column is now omitted when the raw payload is archived (kept automatically when it is not) and the file uses ZSTD via a new `BaseExtractor.parquet_compression` attribute.
+- **Capture completeness (`snapshot_healthcheck.yml`)**: reports completed vs scheduled runs per 24 h (30 Trains / ~17 Hazards) as warnings plus a job-summary table; staleness and all-FAILED remain the only hard failures.
+
+### Result & Verification Proof
+- `pytest tests/test_pipeline.py` -> **20 passed** (6 new: hazards column/compression behaviour with and without raw archiving; cadence gate skip, self-heal after dropped slot, FAILED/corrupt/other-table manifests ignored, UTC-midnight span, fail-open CLI).
+- **Real-data validation**: re-parsing the live `.geojson.gz` from `data-snapshots` with the new extractor produced the same 54 rows with all structured columns identical to the committed Bronze file, at `16.3 KB` vs `147.7 KB`.
+- **Cadence gate on live manifests**: returned `false` 26 minutes after the last hazards capture, `true` at 50 and 95 minutes, and `true` for a missing store / module error.
+- **Workflow validation**: both YAML files parse; shell steps pass `bash -n`; cron expansion yields exactly 30 unique daily slots; the healthcheck script ran end-to-end against an export of `data-snapshots`.
+- **Projected storage**: `~5–6 MB/day`, `~300–370 MB` over 60 days (weekday factor applied; to be re-measured on the first weekday).
+
+### Key Trade-Offs
+- **Hourly hazards**: an incident that opens and closes between two captures can be missed; accepted and documented because incidents carry `created`/`lastUpdated` timestamps and the fact grain is hazard × hour.
+- **Bronze schema change mid-capture**: hazards files before/after 2026-12-19 differ by one column; Silver must read union-by-name. Chosen over keeping a 9× larger file for 60 days.
+- **Warning-level completeness**: scheduler drops are outside the project's control, so they are measured and reported rather than failing the job.
+

@@ -1,4 +1,4 @@
-name: Snapshot Branch Freshness & Manifest Healthcheck
+name: Snapshot Branch Freshness, Manifest & Capture-Completeness Healthcheck
 
 on:
   workflow_dispatch:
@@ -11,7 +11,8 @@ on:
   schedule:
     # Runs once daily at 13:15 UTC (~00:15 AEDT / 23:15 AEST), ~1 hour after
     # the 12:07 UTC daily reconciliation run. Alerts via GitHub Actions failure
-    # notification if data-snapshots becomes stale or has sustained failures.
+    # notification if data-snapshots becomes stale or has sustained failures, and
+    # reports capture completeness (completed runs vs scheduled slots) as warnings.
     - cron: "15 13 * * *"
 
 permissions:
@@ -32,6 +33,11 @@ jobs:
       - name: Check commit freshness and recent run manifests
         env:
           MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
+          # Scheduled completed captures per 24h (see scheduled_ingest.yml / ADR-002):
+          # 30 Sydney Trains runs; Live Traffic Hazards ~hourly across 06:37-23:07 AEDT.
+          EXPECTED_TRAINS_PER_DAY: "30"
+          EXPECTED_HAZARDS_PER_DAY: "17"
+          MIN_COMPLETENESS_PCT: "70"
         run: |
           python3 - <<'PY'
           import json
@@ -103,6 +109,40 @@ jobs:
                           f"::warning::Source '{src}' had {stats['FAILED']} transient "
                           f"FAILED run(s) alongside {stats['SUCCESS']} successful run(s)."
                       )
+
+          # 3. Capture completeness: completed (SUCCESS + EMPTY) runs vs scheduled slots.
+          #    GitHub cron delays/drops slots, so this is a WARNING metric, not a failure.
+          window_days = max_age_hours / 24.0
+          min_pct = float(os.environ.get("MIN_COMPLETENESS_PCT", "70"))
+          expectations = {
+              "tfnsw_sydney_trains": float(os.environ.get("EXPECTED_TRAINS_PER_DAY", "30")),
+              "tfnsw_traffic_hazards": float(os.environ.get("EXPECTED_HAZARDS_PER_DAY", "17")),
+          }
+          summary_lines = [
+              "### Capture completeness (last %.0f h)" % max_age_hours,
+              "",
+              "| Source | Completed | Expected | Completeness |",
+              "| :--- | ---: | ---: | ---: |",
+          ]
+          print("\n=== Capture Completeness (Completed vs Scheduled) ===")
+          for src, per_day in expectations.items():
+              expected = per_day * window_days
+              stats = counts.get(src, {"SUCCESS": 0, "EMPTY": 0, "FAILED": 0})
+              completed = stats["SUCCESS"] + stats["EMPTY"]
+              pct = (completed / expected * 100.0) if expected > 0 else 100.0
+              print(f"  - {src}: {completed}/{expected:.0f} ({pct:.0f}%)")
+              summary_lines.append(f"| `{src}` | {completed} | {expected:.0f} | {pct:.0f}% |")
+              if pct < min_pct:
+                  print(
+                      f"::warning::Capture completeness for '{src}' is {pct:.0f}% "
+                      f"({completed}/{expected:.0f}) — below {min_pct:.0f}% target. "
+                      "GitHub cron may be delaying or dropping scheduled slots."
+                  )
+
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(summary_lines) + "\n")
 
           sys.exit(1 if failed else 0)
           PY

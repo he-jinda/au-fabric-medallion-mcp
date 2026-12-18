@@ -123,6 +123,7 @@ class BaseExtractor(ABC):
 
     source_system: str = "unknown"
     table_name: str = "raw_unknown"
+    parquet_compression: str = "snappy"
 
     def __init__(
         self,
@@ -407,7 +408,7 @@ class BaseExtractor(ABC):
         df.to_parquet(
             output_path,
             engine="pyarrow",
-            compression="snappy",
+            compression=self.parquet_compression,
             index=False,
         )
         self.logger.info(

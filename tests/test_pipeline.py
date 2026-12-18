@@ -23,6 +23,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 import requests
 from google.transit import gtfs_realtime_pb2
@@ -33,6 +34,8 @@ from src.ingestion.base_extractor import (
     sha256_bytes,
     to_sydney_iso,
 )
+from src.ingestion.cadence import is_capture_due, latest_completed_capture_ts
+from src.ingestion.cadence import main as cadence_main
 from src.ingestion.open_meteo_extractor import (
     ARCHIVE_API_URL,
     FORECAST_API_URL,
@@ -482,6 +485,35 @@ def test_tfnsw_hazards_geojson_extract_archives_raw_gz_and_preserves_dirty_rows(
     assert dirty_row["latitude"] == pytest.approx(-35.2809)
     assert dirty_row["longitude"] == pytest.approx(149.1300)
 
+    # Raw properties are NOT duplicated into Parquet when the raw .geojson.gz is archived
+    assert "raw_properties_json" not in df.columns
+    parquet_meta = pq.ParquetFile(result.output_path).metadata
+    assert parquet_meta.row_group(0).column(0).compression == "ZSTD"
+
+
+def test_tfnsw_hazards_keeps_raw_properties_when_raw_archive_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFNSW_API_KEY", "test_hazards_key_no_archive")
+
+    mock_session = MagicMock(spec=requests.Session)
+    mock_session.get.return_value = _mock_response(_build_sample_hazards_geojson())
+
+    extractor = TfNSWHazardsExtractor(
+        output_root=tmp_path,
+        rate_limit_seconds=0,
+        save_raw_payload=False,
+        session=mock_session,
+    )
+    result = extractor.extract()
+
+    assert result.raw_payload_path is None
+    df = pd.read_parquet(result.output_path)
+    assert "raw_properties_json" in df.columns
+    valid_row = df[df["hazard_id"] == "987654"].iloc[0]
+    assert json.loads(valid_row["raw_properties_json"])["mainCategory"] == "Accident"
+
 
 def test_tfnsw_hazards_empty_feed_writes_empty_manifest(
     monkeypatch: pytest.MonkeyPatch,
@@ -605,3 +637,114 @@ def test_tfnsw_static_stops_bad_zip_records_failed_manifest(
     manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
     assert manifest["status"] == "FAILED"
     assert "ValueError" in manifest["error_message"]
+
+
+# ---------------------------------------------------------------------------
+# 6. Manifest-Driven Capture Cadence Gate Tests (hourly hazards, self-healing)
+# ---------------------------------------------------------------------------
+
+HAZARDS_TABLE = "raw_tfnsw_traffic_hazards"
+
+
+def _write_manifest(
+    bronze_root: Path,
+    table_name: str,
+    ts_utc: datetime,
+    status: str,
+) -> Path:
+    partition = bronze_root / "_manifests" / f"ingestion_date={ts_utc:%Y-%m-%d}"
+    partition.mkdir(parents=True, exist_ok=True)
+    path = partition / f"{table_name}_batch_{ts_utc:%Y%m%dT%H%M%SZ}_{status.lower()}.json"
+    path.write_text(
+        json.dumps(
+            {
+                "table_name": table_name,
+                "status": status,
+                "ingestion_ts_utc": ts_utc.isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_cadence_due_when_no_manifests_exist(tmp_path: Path) -> None:
+    due, reason = is_capture_due(tmp_path, HAZARDS_TABLE, min_interval_minutes=45)
+    assert due is True
+    assert "no completed capture" in reason
+
+
+def test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot(
+    tmp_path: Path,
+) -> None:
+    last_capture = datetime(2026, 12, 18, 20, 36, tzinfo=timezone.utc)
+    _write_manifest(tmp_path, HAZARDS_TABLE, last_capture, "SUCCESS")
+
+    # Next 30-min slot (36 min later): hazards captured recently -> skip
+    due, _ = is_capture_due(
+        tmp_path,
+        HAZARDS_TABLE,
+        min_interval_minutes=45,
+        now_utc=datetime(2026, 12, 18, 21, 12, tzinfo=timezone.utc),
+    )
+    assert due is False
+
+    # A slot was dropped by the scheduler; the following run (91 min later) captures
+    due, _ = is_capture_due(
+        tmp_path,
+        HAZARDS_TABLE,
+        min_interval_minutes=45,
+        now_utc=datetime(2026, 12, 18, 22, 7, tzinfo=timezone.utc),
+    )
+    assert due is True
+
+
+def test_cadence_ignores_failed_runs_other_tables_and_corrupt_manifests(
+    tmp_path: Path,
+) -> None:
+    old_success = datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)
+    recent = datetime(2026, 12, 18, 21, 50, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 18, 22, 0, tzinfo=timezone.utc)
+
+    _write_manifest(tmp_path, HAZARDS_TABLE, old_success, "SUCCESS")
+    _write_manifest(tmp_path, HAZARDS_TABLE, recent, "FAILED")
+    _write_manifest(tmp_path, "raw_tfnsw_train_trip_updates", recent, "SUCCESS")
+    corrupt = tmp_path / "_manifests" / "ingestion_date=2026-12-18" / f"{HAZARDS_TABLE}_corrupt.json"
+    corrupt.write_text("{not valid json", encoding="utf-8")
+
+    assert latest_completed_capture_ts(tmp_path, HAZARDS_TABLE) == old_success
+    due, _ = is_capture_due(tmp_path, HAZARDS_TABLE, min_interval_minutes=45, now_utc=now)
+    assert due is True  # a recent FAILED run must never postpone the next attempt
+
+
+def test_cadence_empty_manifest_counts_and_spans_utc_midnight(tmp_path: Path) -> None:
+    before_midnight = datetime(2026, 12, 18, 23, 40, tzinfo=timezone.utc)
+    _write_manifest(tmp_path, HAZARDS_TABLE, before_midnight, "EMPTY")
+
+    due, _ = is_capture_due(
+        tmp_path,
+        HAZARDS_TABLE,
+        min_interval_minutes=45,
+        now_utc=datetime(2026, 12, 19, 0, 10, tzinfo=timezone.utc),
+    )
+    assert due is False
+
+
+def test_cadence_cli_prints_only_true_or_false(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code = cadence_main(
+        [
+            "--bronze-root",
+            str(tmp_path / "does_not_exist"),
+            "--table-name",
+            HAZARDS_TABLE,
+            "--min-interval-minutes",
+            "45",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out.strip() == "true"  # fail-open when the snapshot store is absent
+

@@ -5,7 +5,7 @@ Build an automated, production-style **Microsoft Fabric & Power BI** data engine
 > *"How do hourly rainfall, wind speed, and severe weather across Sydney corridors correlate with Sydney Trains delays and Live Traffic Hazards during peak commute hours?"*
 
 Core engineering pillars:
-1. **Batch + Snapshot Dual Ingestion**: Open-Meteo (3-year historical backfill + daily incremental `past_days=2`) paired with TfNSW GTFS-R v2 Protobuf, Live Traffic GeoJSON (30–60 day peak-focused automated capture via GitHub Actions into an isolated `data-snapshots` branch with `.gz` raw replay payloads & run manifests), and weekly Sydney Trains Static GTFS stops.
+1. **Batch + Snapshot Dual Ingestion**: Open-Meteo (3-year historical backfill + daily incremental `past_days=2`) paired with TfNSW GTFS-R v2 Protobuf, Live Traffic GeoJSON (60-day continuous daytime automated capture via GitHub Actions into an isolated `data-snapshots` branch with `.gz` raw replay payloads & run manifests), and weekly Sydney Trains Static GTFS stops.
 2. **Medallion + Real-World Quarantine Governance**: Strict Bronze → Silver → Gold separation with `silver_quarantine` handling both synthetic weather anomalies (`--inject-anomalies`) and real-world dirty GTFS-R feeds.
 3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), and `dim_station_scd2`.
 4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via DuckDB/PySpark + `pytest` before Microsoft Fabric deployment; modular extractors, contracts, and templates designed for cross-project reuse.
@@ -31,10 +31,10 @@ Core engineering pillars:
   - **Sydney Trains GTFS-R Trip Updates (v2, Protobuf)**: `https://api.transport.nsw.gov.au/v2/gtfs/realtime/sydneytrains`
   - **Sydney Trains Static GTFS Timetables (v1, ZIP/CSV)**: `https://api.transport.nsw.gov.au/v1/gtfs/schedule/sydneytrains` (refreshed weekly for stop/route lookup, `UNMATCHED_STOP_ID` validation, `dim_station_scd2`, and Haversine corridor mapping per `ADR-002`)
   - **Live Traffic Hazards (v1, GeoJSON)**: `https://api.transport.nsw.gov.au/v1/live/hazards/incident/open`
-- **30–60 Day Peak-Focused Automated Capture Strategy (see `ADR-002`)**:
-  - GitHub Actions (`scheduled_ingest.yml`) captures TfNSW live feeds **11x daily** (every 30 min during Sydney AM Peak `07:07–09:07` and PM Peak `16:37–18:37` AEDT + 1 daily reconciliation at `23:07` AEDT), Open-Meteo `incremental` **1x daily**, and Static GTFS **1x weekly** (Sunday).
+- **60-Day Continuous Daytime Automated Capture Strategy (see `ADR-002` §2.3)**:
+  - GitHub Actions (`scheduled_ingest.yml`) runs **30x daily** (`06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, and daily reconciliation at `23:07` AEDT) so peak, midday off-peak (control group), and evening are all sampled. Sydney Trains GTFS-R is captured on every run; Live Traffic Hazards ~hourly via a manifest-driven cadence gate (`src/ingestion/cadence.py`); Open-Meteo `incremental` **1x daily**; Static GTFS **1x weekly** (Sunday).
   - Compressed **Parquet** snapshots, gzipped raw TfNSW payloads (`_raw_payloads/*.gz` for lossless Bronze replay), and JSON run manifests (`_manifests/*.json` covering `SUCCESS`, `EMPTY`, and `FAILED`) are committed exclusively to the isolated **`data-snapshots`** branch.
-  - Daily freshness monitoring (`snapshot_healthcheck.yml`) verifies `data-snapshots` received commits within 24 hours and flags `FAILED` manifests.
+  - Daily freshness monitoring (`snapshot_healthcheck.yml`) verifies `data-snapshots` received commits within 24 hours, flags `FAILED` manifests, and reports capture completeness (completed runs vs scheduled slots).
 - **v2 Extensibility**: `src/ingestion/base_extractor.py` abstracts HTTP retry, rate-limiting, raw archiving, run manifests, and audit metadata injection so **TfNSW Service Alerts (v2, Protobuf)** and **AEMO** market feeds can be added in v2 without altering downstream v1 contracts.
 
 ---
@@ -43,8 +43,8 @@ Core engineering pillars:
 ```text
 au-fabric-medallion-mcp/
 ├── .github/workflows/
-│   ├── scheduled_ingest.yml          # Peak 30-min TfNSW + daily Weather + weekly Static GTFS -> data-snapshots
-│   ├── snapshot_healthcheck.yml      # Daily freshness & manifest failure alert on data-snapshots
+│   ├── scheduled_ingest.yml          # 30x/day TfNSW (hazards ~hourly) + daily Weather + weekly Static GTFS -> data-snapshots
+│   ├── snapshot_healthcheck.yml      # Daily freshness, manifest failure & capture-completeness check
 │   └── ci_tests.yml                  # Pytest + Data Contract validation on PR/push
 ├── data/                             # Local gitignored working directory (.gitkeep tracked)
 │   ├── bronze/
@@ -77,6 +77,7 @@ au-fabric-medallion-mcp/
 ├── src/                              # Reusable Python engineering toolkit
 │   ├── ingestion/
 │   │   ├── base_extractor.py
+│   │   ├── cadence.py                # Manifest-driven capture cadence gate (hourly hazards)
 │   │   ├── open_meteo_extractor.py
 │   │   ├── tfnsw_trains_extractor.py
 │   │   ├── tfnsw_hazards_extractor.py

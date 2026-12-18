@@ -56,7 +56,6 @@ RAW_TFNSW_HAZARDS_COLUMNS: tuple[str, ...] = (
     "created_ts_utc",
     "last_updated_ts_utc",
     "event_ts_sydney",
-    "raw_properties_json",
     "_source_system",
     "_ingestion_ts_utc",
     "_batch_id",
@@ -117,6 +116,8 @@ class TfNSWHazardsExtractor(BaseExtractor):
 
     source_system = "tfnsw_traffic_hazards"
     table_name = "raw_tfnsw_traffic_hazards"
+    # Long free-text columns compress far better with ZSTD than Snappy.
+    parquet_compression = "zstd"
 
     def __init__(
         self,
@@ -146,8 +147,19 @@ class TfNSWHazardsExtractor(BaseExtractor):
             "Accept": "application/json",
         }
 
-    def parse_geojson(self, payload_bytes: bytes) -> pd.DataFrame:
-        """Decode TfNSW Live Traffic Hazards GeoJSON into a Bronze DataFrame."""
+    def parse_geojson(
+        self,
+        payload_bytes: bytes,
+        include_raw_properties: bool = False,
+    ) -> pd.DataFrame:
+        """Decode TfNSW Live Traffic Hazards GeoJSON into a Bronze DataFrame.
+
+        The full per-feature ``properties`` JSON is NOT duplicated into Parquet by
+        default: the lossless source of truth is the archived ``.geojson.gz`` raw
+        payload. Pass ``include_raw_properties=True`` (done automatically when raw
+        payload archiving is disabled) to keep a ``raw_properties_json`` column so
+        provenance is never lost.
+        """
         payload = json.loads(payload_bytes.decode("utf-8"))
         features = payload.get("features")
         if not isinstance(features, list) or not features:
@@ -177,27 +189,27 @@ class TfNSWHazardsExtractor(BaseExtractor):
                 else {}
             )
 
-            rows.append(
-                {
-                    "hazard_id": hazard_id,
-                    "headline": properties.get("headline"),
-                    "main_category": properties.get("mainCategory"),
-                    "display_name": properties.get("displayName"),
-                    "is_major": properties.get("isMajor"),
-                    "ended": properties.get("ended"),
-                    "road_name": primary_road.get("mainStreet"),
-                    "suburb": primary_road.get("suburb"),
-                    "region": primary_road.get("region"),
-                    "latitude": lat,
-                    "longitude": lon,
-                    "created_ts_utc": created_ts_utc,
-                    "last_updated_ts_utc": last_updated_ts_utc,
-                    "event_ts_sydney": to_sydney_iso(last_updated_ts_utc),
-                    "raw_properties_json": json.dumps(
-                        properties, separators=(",", ":"), sort_keys=True
-                    ),
-                }
-            )
+            row: dict[str, Any] = {
+                "hazard_id": hazard_id,
+                "headline": properties.get("headline"),
+                "main_category": properties.get("mainCategory"),
+                "display_name": properties.get("displayName"),
+                "is_major": properties.get("isMajor"),
+                "ended": properties.get("ended"),
+                "road_name": primary_road.get("mainStreet"),
+                "suburb": primary_road.get("suburb"),
+                "region": primary_road.get("region"),
+                "latitude": lat,
+                "longitude": lon,
+                "created_ts_utc": created_ts_utc,
+                "last_updated_ts_utc": last_updated_ts_utc,
+                "event_ts_sydney": to_sydney_iso(last_updated_ts_utc),
+            }
+            if include_raw_properties:
+                row["raw_properties_json"] = json.dumps(
+                    properties, separators=(",", ":"), sort_keys=True
+                )
+            rows.append(row)
 
         if not rows:
             return pd.DataFrame(columns=RAW_TFNSW_HAZARDS_COLUMNS[:-4])
@@ -231,7 +243,11 @@ class TfNSWHazardsExtractor(BaseExtractor):
                     extension="geojson",
                 )
 
-            df = self.parse_geojson(raw_bytes)
+            # Keep per-row raw properties only when no raw .geojson.gz was archived.
+            df = self.parse_geojson(
+                raw_bytes,
+                include_raw_properties=raw_payload_path is None,
+            )
             if not df.empty:
                 enriched = self.attach_audit_columns(
                     df,
