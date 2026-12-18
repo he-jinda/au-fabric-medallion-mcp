@@ -1,0 +1,52 @@
+# --- Python & Virtual Environments ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# --- Secrets & Environment Variables ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- Local Data & Lakehouse Simulation Artifacts ---
+# Keep folder structure via .gitkeep, ignore generated local data files
+data/bronze/*
+data/silver/*
+data/quarantine/*
+data/gold/*
+!data/bronze/.gitkeep
+!data/silver/.gitkeep
+!data/quarantine/.gitkeep
+!data/gold/.gitkeep
+*.parquet
+*.duckdb
+*.duckdb.wal
+*.db
+*.sqlite
+
+# --- Private Study Notes (Keep Public Repo Strictly English) ---
+docs/LEARNING_GUIDE.md
+
+# --- Power BI / Fabric Local Cache ---
+*.pbix
+.pbi/
+*.abf
+
+# --- IDE & OS Junk ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

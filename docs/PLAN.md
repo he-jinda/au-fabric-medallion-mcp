@@ -1,0 +1,139 @@
+# Project Blueprint (v1 Frozen): Sydney Weather & Transport Delay Lakehouse (`au-fabric-medallion-mcp`)
+
+## 1. Objective & Business Question
+Build an automated, production-style **Microsoft Fabric & Power BI** data engineering portfolio combining **historical batch weather data** and **near-real-time public transport snapshots** across Greater Sydney to answer:
+> *"How do hourly rainfall, wind speed, and severe weather across Sydney corridors correlate with Sydney Trains delays and Live Traffic Hazards during peak commute hours?"*
+
+Core engineering pillars:
+1. **Batch + Snapshot Dual Ingestion**: Open-Meteo (3-year historical backfill + daily incremental `past_days=2`) paired with TfNSW GTFS-R v2 Protobuf & Live Traffic GeoJSON (30-day automated capture via GitHub Actions into an isolated `data-snapshots` branch).
+2. **Medallion + Real-World Quarantine Governance**: Strict Bronze → Silver → Gold separation with `silver_quarantine` handling both synthetic weather anomalies (`--inject-anomalies`) and real-world dirty GTFS-R feeds.
+3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), and `dim_station_scd2`.
+4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via DuckDB/PySpark + `pytest` before Microsoft Fabric deployment; modular extractors, contracts, and templates designed for cross-project reuse.
+5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `fabric-adapter` 20%), `docs/LESSONS_LEARNED.md` feedback loop, and objective **Gemini 4 vs. Claude Opus 5.5 Benchmark (`docs/BENCHMARK.md`)**.
+
+---
+
+## 2. Dual Data Source Specifications
+
+### Source A: Open-Meteo API (Sydney Weather — No Auth)
+- **Historical Backfill (One-Time Seed)**: `https://archive-api.open-meteo.com/v1/archive` — **3 years** of hourly observations to establish multi-year seasonal & Australian FY baselines (~105k rows across 4 corridors).
+- **Daily Incremental**: `https://api.open-meteo.com/v1/forecast` with `past_days=2` (handles revised/late-arriving observations via idempotent `MERGE`).
+- **Sydney Corridors**:
+  - `SYD_CBD` (`-33.8688, 151.2093`)
+  - `SYD_PARRAMATTA` (`-33.8151, 151.0011`)
+  - `SYD_HORNSBY` (`-33.7025, 151.0994`)
+  - `SYD_CAMPBELLTOWN` (`-34.0650, 150.8142`)
+- **Metrics**: `temperature_2m`, `relative_humidity_2m`, `precipitation`, `wind_speed_10m`, `weather_code`.
+
+### Source B: Transport for NSW (TfNSW) Open Data Hub (API Key via Env/Secrets)
+- **Auth Header**: `Authorization: apikey <TFNSW_API_KEY>`
+- **Endpoints**:
+  - **Sydney Trains GTFS-R Trip Updates (v2, Protobuf)**: `https://api.transport.nsw.gov.au/v2/gtfs/realtime/sydneytrains`
+  - **Sydney Trains Service Alerts (v2, Protobuf)**: `https://api.transport.nsw.gov.au/v2/gtfs/alerts/sydneytrains`
+  - **Static GTFS Timetables (ZIP/CSV)**: `https://api.transport.nsw.gov.au/v1/publictransport/timetables/complete/gtfs` (refreshed weekly for stop/route lookup & SCD2 tracking)
+  - **Live Traffic Hazards (v1, GeoJSON)**: `https://api.transport.nsw.gov.au/v1/live/hazards/incident/open`
+- **30-Day Automated Capture Strategy**:
+  - GitHub Actions (`scheduled_ingest.yml`) runs **3x daily** (08:00 AM AM Peak, 05:30 PM PM Peak, 11:00 PM Daily Reconciliation in `Australia/Sydney` time) for 30+ days.
+  - Compressed **Parquet** snapshots are committed automatically to the dedicated **`data-snapshots`** branch to preserve repository cleanliness on `main`.
+- **v2 Extensibility**: `src/ingestion/base_extractor.py` abstracts HTTP retry, rate-limiting, and audit metadata injection so AEMO or other APIs can be added in v2 without altering downstream contracts.
+
+---
+
+## 3. Repository Structure
+```text
+au-fabric-medallion-mcp/
+├── .github/workflows/
+│   ├── scheduled_ingest.yml          # 3x daily cron -> commits Parquet to data-snapshots branch
+│   └── ci_tests.yml                  # Pytest + Data Contract validation on PR/push
+├── data/                             # Local gitignored working directory (.gitkeep tracked)
+│   ├── bronze/
+│   ├── silver/
+│   ├── quarantine/
+│   └── gold/
+├── docs/
+│   ├── ADR/                          # Architecture Decision Records (ADR-001, ADR-002, ...)
+│   ├── assets/                       # Mermaid diagrams, Power BI screenshots, Quarantine proof
+│   ├── PLAN.md                       # This frozen v1 blueprint
+│   ├── DEVLOG.md                     # English STAR-method interview engineering log
+│   ├── DATA_DICTIONARY.md            # Gold schema, grain, relationships & DAX formulas
+│   ├── BENCHMARK.md                  # Gemini 4 vs. Claude Opus 5.5 A/B scorecard
+│   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base
+│   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
+├── fabric/
+│   ├── notebooks/
+│   │   ├── 01_bronze_ingest.py
+│   │   ├── 02_silver_cleanse_quarantine.py
+│   │   └── 03_gold_star_schema_scd2.py
+│   └── sql/
+│       └── qa_reconciliation.sql
+├── powerbi/semantic_model/           # TMDL tables, relationships & DAX measures
+├── mcp_server/
+│   ├── server.py                     # Read-only FastMCP QA & reconciliation server
+│   └── requirements.txt
+├── skills/
+│   ├── core-data-qa/SKILL.md         # 80% platform-agnostic data engineering SOP
+│   └── fabric-adapter/SKILL.md       # 20% Microsoft Fabric & Power BI SOP
+├── src/                              # Reusable Python engineering toolkit
+│   ├── ingestion/
+│   │   ├── base_extractor.py
+│   │   ├── open_meteo_extractor.py
+│   │   ├── tfnsw_trains_extractor.py
+│   │   └── tfnsw_hazards_extractor.py
+│   └── quality/
+│       └── contracts.py              # Validation rules + synthetic anomaly injector
+├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
+├── tests/test_pipeline.py
+├── .env.example
+├── .gitignore
+├── AGENTS.md
+├── README.md
+└── requirements.txt
+```
+
+---
+
+## 4. Medallion Architecture & Governance Rules
+
+### 4.1 Bronze Layer (Append-Only Raw Storage)
+- **Tables**: `raw_open_meteo_hourly`, `raw_tfnsw_train_trip_updates`, `raw_tfnsw_traffic_hazards`, `raw_tfnsw_static_stops`.
+- **Partitioning**: `ingestion_date=YYYY-MM-DD`.
+- **Mandatory Audit Columns**: `_source_system`, `_ingestion_ts_utc`, `_batch_id`, `_raw_payload_hash`.
+
+### 4.2 Silver Layer (`silver_weather_hourly`, `silver_train_delays`, `silver_traffic_hazards`, `silver_quarantine`, `audit_pipeline_runs`)
+- **Timezone Handling**: All primary keys and audit timestamps in UTC (`*_utc`); preserve `event_ts_sydney` (`Australia/Sydney`) for reporting to handle AEDT/AEST DST overlaps cleanly.
+- **Idempotent `MERGE` Keys**:
+  - Weather: `(corridor_code, event_ts_utc)`
+  - Train Delays: `(trip_id, stop_id, snapshot_ts_utc)`
+  - Traffic Hazards: `(hazard_id, last_updated_ts_utc)`
+- **Quarantine Routing (Zero Silent Drops)**:
+  - **Weather**: Out-of-bounds temperature `[-15.0, 55.0]` °C, humidity `[0, 100]` %, negative precipitation, NULL keys, or batch duplicates (validated via `--inject-anomalies` in CI).
+  - **TfNSW Trains**: NULL keys, `stop_id` unmatched against `raw_tfnsw_static_stops`, `arrival_delay_seconds` outside `[-1800, 21600]`, partial Protobuf decode, or batch duplicates.
+  - **TfNSW Hazards**: NULL keys, coordinates outside Greater Sydney bounding box (`lat [-34.5, -33.3]`, `lon [150.3, 151.6]`), or batch duplicates.
+
+### 4.3 Gold Layer (Conformed Star Schema + SCD Type 2)
+- **Conformed Dimensions**:
+  - `dim_date`: Calendar dimension with Australian Financial Year (July–June), NSW Public Holiday flag, and Southern Hemisphere seasons.
+  - `dim_time_hour`: Sydney Commute Bands (`AM_PEAK` 07:00–09:30, `PM_PEAK` 16:30–19:00, `OFF_PEAK`).
+  - `dim_station_scd2`: `station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`.
+- **Fact Tables**:
+  - `fact_weather_hourly` (grain: corridor × hour)
+  - `fact_train_delays` (grain: trip × stop × snapshot, with `is_delayed_gt_5min` flag)
+  - `fact_traffic_hazards` (grain: hazard event × hour)
+- **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on `(corridor_code, date_key, hour_key)`.
+
+---
+
+## 5. Phased Implementation Roadmap (v1)
+- **Phase 1 (Ingestion & 30-Day Snapshot Activation — Priority)**:
+  - Initialise docs skeletons, `.env.example`, and reusable `base_extractor.py`.
+  - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf + Hazards GeoJSON) extractors.
+  - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 30-day data accumulation starts in the background.
+- **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
+  - Build Bronze → Silver/Quarantine → Gold/SCD2 PySpark/DuckDB logic + comprehensive `pytest` suite.
+  - Run **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `02_silver_cleanse_quarantine.py` and record results in `docs/BENCHMARK.md`.
+- **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
+  - Implement read-only `FastMCP` server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
+  - Configure `ci_tests.yml`, validate notebooks on Microsoft Fabric, and document FinOps & UTC decisions in `docs/ADR/`.
+- **Phase 4 (Power BI TMDL, Data Dictionary & Portfolio Polish)**:
+  - Build Power BI TMDL semantic model + DAX measures (`Avg Delay Rainy vs Dry`, `On-Time % by Line`).
+  - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence into `docs/assets/`, finalise `README.md`, and extract reusable modules into `templates/`.

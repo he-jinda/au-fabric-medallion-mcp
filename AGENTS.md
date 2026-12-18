@@ -1,0 +1,77 @@
+# AI Agent Handoff & Governance (`au-fabric-medallion-mcp`)
+
+## 1. Project Identity
+- **Project**: Sydney Weather & Transport Delay Lakehouse (`au-fabric-medallion-mcp`)
+- **Scope (v1 Frozen)**: Enterprise-grade Microsoft Fabric & Power BI portfolio combining **Open-Meteo (3-year backfill + daily incremental)** and **TfNSW Sydney Trains GTFS-R v2 + Live Traffic Hazards (30-day automated snapshots)**.
+- **Target Audience**: Australian (Sydney) Data Engineering & Analytics Engineering Hiring Managers.
+- **Operating Model**: Local-first development (DuckDB / Local PySpark + `pytest`) for FinOps cost control, followed by targeted Microsoft Fabric validation.
+
+---
+
+## 2. Mandatory Onboarding Order (Read Before Acting)
+Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session MUST read these files in order before writing or modifying code:
+1. `AGENTS.md` (this file — current state, guardrails, and sync rules)
+2. `docs/PLAN.md` (frozen v1 architecture blueprint, schemas, and roadmap)
+3. `skills/core-data-qa/SKILL.md` (80% platform-agnostic data engineering guardrails)
+4. `skills/fabric-adapter/SKILL.md` (20% Microsoft Fabric & Power BI specifics)
+5. `docs/LESSONS_LEARNED.md` (historical bugs & pitfalls — avoid repeating past mistakes)
+6. `docs/DEVLOG.md` (completed phases and architectural trade-offs)
+
+---
+
+## 3. Current Project Status
+- **Active Phase**: `Phase 1 — Local Core, Dual Ingestion & 30-Day Snapshot Activation`
+- **Completed**:
+  - [x] Phase 0: Finalised v1 `docs/PLAN.md`, `AGENTS.md`, `.gitignore`, `docs/BENCHMARK.md`, `skills/core-data-qa/SKILL.md`, and `skills/fabric-adapter/SKILL.md`.
+- **Immediate Priority (Phase 1)**:
+  - [ ] Scaffold repo structure, `docs/ADR/`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, `docs/LEARNING_GUIDE.md` (gitignored), `.env.example`, and `requirements.txt`.
+  - [ ] Implement reusable `src/ingestion/base_extractor.py`, `open_meteo_extractor.py` (3-year backfill + daily `past_days=2`), `tfnsw_trains_extractor.py` (GTFS-R v2 Protobuf), and `tfnsw_hazards_extractor.py` (GeoJSON).
+  - [ ] Configure `.github/workflows/scheduled_ingest.yml` to commit Parquet snapshots to the isolated `data-snapshots` branch so the 30-day TfNSW capture starts immediately.
+
+---
+
+## 4. Non-Negotiable Engineering Guardrails
+- **Read-Only MCP**: `mcp_server/server.py` is strictly read-only. Never expose DDL/DML tools (`DROP`, `DELETE`, `TRUNCATE`, `UPDATE`).
+- **Secret Hygiene**: Load `TFNSW_API_KEY` strictly via environment variables (`.env` locally, GitHub Secrets in CI). Never hardcode keys, log `Authorization` headers, or commit `.env`.
+- **Zero Silent Drops**: Route all invalid rows to `silver_quarantine` with `source_table`, `raw_payload_json`, `rule_failed`, `batch_id`, and `quarantined_ts_utc`.
+- **Idempotency**: All Silver/Gold writes MUST use `MERGE` (Upsert) on composite keys. Double-running any batch must produce zero duplicates.
+- **Timezone Discipline**: Primary keys and audit columns strictly in UTC (`*_utc`); preserve `event_ts_sydney` (`Australia/Sydney`) for reporting only.
+- **Branch Hygiene**: Automated raw Parquet snapshots MUST be committed only to the `data-snapshots` branch — never pollute `main` with data files.
+- **v1 Scope Freeze**: Do NOT add AEMO or out-of-scope features during v1; keep `base_extractor.py` extensible for v2.
+
+---
+
+## 5. Documentation Sync & Self-Improving Loop (Mandatory After Every Phase)
+A phase is NOT complete until the agent updates all five streams:
+1. **`AGENTS.md` (English)**: Update Section 3 (Current Project Status) and Section 6 (Key Commands).
+2. **`docs/DEVLOG.md` (English)**: Append a STAR-ready engineering log (what was built, test proof, issues resolved, trade-offs).
+3. **`docs/ADR/` (English)**: Add a concise ADR markdown file whenever a major architectural decision is made (e.g., `ADR-001-utc-keys-and-snapshot-branch.md`).
+4. **`docs/LESSONS_LEARNED.md` + Skill Self-Improvement**:
+   - Log every non-trivial bug/edge case encountered as `Error -> Root Cause -> Fix`.
+   - Propose **1–2 concrete guardrail upgrades** to either `skills/core-data-qa/SKILL.md` (if platform-agnostic) or `skills/fabric-adapter/SKILL.md` (if Fabric/Power BI specific) and apply upon approval.
+5. **`docs/LEARNING_GUIDE.md` (Traditional Chinese, keeping English technical terms — gitignored)**:
+   - Step-by-step reproduction commands to rebuild the phase from scratch.
+   - Deep-dive "Why" explanations of underlying data engineering concepts.
+   - When to Use / When to Avoid (anti-patterns) and Cross-Domain Extensibility (e.g., banking, retail, AEMO).
+   - Likely Sydney Data Engineer interview follow-up questions & answer outlines.
+
+---
+
+## 6. Key Local Commands
+```bash
+# Environment setup
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+# Phase 1 ingestion (local test)
+python -m src.ingestion.open_meteo_extractor --mode backfill --years 3
+python -m src.ingestion.tfnsw_trains_extractor
+python -m src.ingestion.tfnsw_hazards_extractor
+
+# Run full test suite
+pytest tests/test_pipeline.py -v
+
+# Run local read-only FastMCP QA server (Phase 3+)
+python mcp_server/server.py
+```
