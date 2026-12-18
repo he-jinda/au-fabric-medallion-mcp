@@ -1,0 +1,38 @@
+# Lessons Learned Knowledge Base (`au-fabric-medallion-mcp`)
+
+> Every non-trivial bug, platform quirk, or schema edge case encountered during development is logged here using the **`Error -> Root Cause -> Fix`** format and fed back into `skills/core-data-qa/SKILL.md` or `skills/fabric-adapter/SKILL.md` during the phase-end self-improvement loop.
+
+---
+
+## Phase 1 Lessons
+
+### [LL-001] MSYS2 Git Fails Inside Windows Sandbox (`NtCreateDirectoryObject: 0xC0000022`)
+- **Error**: Running bare `git` on Windows resolved to `c:\devkitPro\msys2\usr\bin\git.exe` and terminated with `fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-...): 0xC0000022`.
+- **Root Cause**: The system `PATH` placed `devkitPro` MSYS2 binaries ahead of native Git for Windows (`C:\Program Files\Git\cmd\git.exe`). MSYS2's Cygwin-derived POSIX emulation layer attempts privileged kernel namespace calls blocked in restricted sandboxes.
+- **Fix**: Invoke Git for Windows explicitly (`C:\Program Files\Git\cmd\git.exe`) or reorder Windows `PATH` so `C:\Program Files\Git\cmd` precedes MSYS2 entries.
+- **Target Skill**: Local Windows developer environment note.
+
+### [LL-002] Python `zoneinfo.ZoneInfo("Australia/Sydney")` Dependency on Windows
+- **Error**: Calling `ZoneInfo("Australia/Sydney")` on Windows without IANA timezone packages raises `ZoneInfoNotFoundError: 'No time zone found with key Australia/Sydney'`, even though the identical code passes on Linux GitHub Actions runners and Microsoft Fabric Spark pools.
+- **Root Cause**: Python's standard library `zoneinfo` delegates to the OS timezone database on Linux/macOS, whereas Windows does not ship an IANA tzdb.
+- **Fix**: Explicitly include `tzdata>=2024.1` in `requirements.txt` so local Windows development and Linux CI produce identical AEDT/AEST offsets.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md`.
+
+### [LL-003] Open-Meteo Archive Lag & Parquet Payload-Hash Compression
+- **Error / Risk**: Querying Open-Meteo Archive API (`/v1/archive`) with `end_date=today` returns trailing `NULL` weather metrics (due to ERA5 ~2–5 day reanalysis lag); separately, storing per-row unique hashes in Bronze Parquet inflates file size across 100k+ rows.
+- **Root Cause**: Historical weather reanalysis models require 2–5 days to finalise, while per-row random/unique 64-char hex strings defeat Parquet dictionary and RLE encoding.
+- **Fix**: Default backfill `end_date` to `today_utc - 5 days` (verified **0 nulls across 105,312 rows**) and bridge the final 2–5 days via daily Forecast `past_days=2` incremental runs. Store `_raw_payload_hash` as SHA-256 of raw HTTP response bytes, compressing 105,312 rows × 15 columns to **1.05 MB** Snappy Parquet.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md`.
+
+### [LL-004] Preserving Partial Protobuf & Dirty GeoJSON Records in Bronze
+- **Error / Risk**: Silently skipping `TripUpdate` entities with empty `stop_time_update` lists or GeoJSON features with `LineString`/missing geometry or missing `id` causes Bronze row counts to under-report real-world feed defects, breaking downstream `Bronze == Silver + Quarantine` reconciliation.
+- **Root Cause**: Real-world TfNSW GTFS-R v2 and Live Traffic feeds regularly contain partial entities, regional (non-Sydney) incidents, and `[longitude, latitude]` coordinate arrays across mixed GeoJSON geometry types.
+- **Fix**: Preserve every entity/feature in Bronze (emitting `is_partial_decode=True` for incomplete TripUpdates and safely unwrapping nested GeoJSON coordinates without filtering) so Phase 2 Silver Quarantine owns 100% of data quality classification.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` (Zero Silent Drops at Bronze boundary).
+
+---
+
+## Proposed Skill Guardrail Upgrades (Pending User Approval)
+Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails are proposed for addition to `skills/core-data-qa/SKILL.md`:
+1. **Cross-Platform IANA Timezone Dependency**: *"When using Python `zoneinfo` for UTC-to-local conversions, always pin `tzdata` in project dependencies so Windows local dev and Linux CI/Fabric produce identical DST transitions."*
+2. **Bronze Payload-Level Provenance & Zero-Drop Parsing**: *"Compute `_raw_payload_hash` as SHA-256 of the raw API response payload (enabling Parquet dictionary compression while preserving replayability), and never silently drop malformed/partial entities during Bronze parsing — emit nullable fields/flags so Silver Quarantine performs 100% of rejection accounting."*

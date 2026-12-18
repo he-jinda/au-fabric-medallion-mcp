@@ -1,0 +1,19 @@
+# Core HTTP & Env Management
+requests>=2.32.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+
+# DataFrames, Parquet & Local Lakehouse Engine
+pandas>=2.2.0,<3.0.0
+pyarrow>=17.0.0,<20.0.0
+duckdb>=1.1.0,<2.0.0
+
+# GTFS-Realtime Protobuf Decoding (TfNSW Sydney Trains v2)
+gtfs-realtime-bindings>=1.0.0,<3.0.0
+protobuf>=4.25.0,<6.0.0
+
+# IANA Timezone Database (required on Windows for zoneinfo Australia/Sydney)
+tzdata>=2024.1
+
+# Testing
+pytest>=8.3.0,<9.0.0
+pytest-mock>=3.14.0,<4.0.0

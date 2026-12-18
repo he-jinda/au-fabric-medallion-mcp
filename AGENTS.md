@@ -20,13 +20,14 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 ---
 
 ## 3. Current Project Status
-- **Active Phase**: `Phase 1 — Local Core, Dual Ingestion & 30-Day Snapshot Activation`
+- **Active Phase**: `Phase 2 — Medallion Transformations, Quarantine & AI A/B Benchmark`
 - **Completed**:
   - [x] Phase 0: Finalised v1 `docs/PLAN.md`, `AGENTS.md`, `.gitignore`, `docs/BENCHMARK.md`, `skills/core-data-qa/SKILL.md`, and `skills/fabric-adapter/SKILL.md`.
-- **Immediate Priority (Phase 1)**:
-  - [ ] Scaffold repo structure, `docs/ADR/`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, `docs/LEARNING_GUIDE.md` (gitignored), `.env.example`, and `requirements.txt`.
-  - [ ] Implement reusable `src/ingestion/base_extractor.py`, `open_meteo_extractor.py` (3-year backfill + daily `past_days=2`), `tfnsw_trains_extractor.py` (GTFS-R v2 Protobuf), and `tfnsw_hazards_extractor.py` (GeoJSON).
-  - [ ] Configure `.github/workflows/scheduled_ingest.yml` to commit Parquet snapshots to the isolated `data-snapshots` branch so the 30-day TfNSW capture starts immediately.
+  - [x] Phase 1: Initialised Git (`main` + orphan `data-snapshots`), scaffolded repository structure, `requirements.txt`, `.env.example`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, and `docs/LEARNING_GUIDE.md` (gitignored). Implemented `src/ingestion/` (`base_extractor.py`, `open_meteo_extractor.py`, `tfnsw_trains_extractor.py`, `tfnsw_hazards_extractor.py`), `.github/workflows/scheduled_ingest.yml`, and `tests/test_pipeline.py` (10/10 `pytest` passing + live Open-Meteo 3-year backfill 105,312 rows & incremental 288 rows verified).
+- **Immediate Priority (Phase 2)**:
+  - [ ] Implement `src/quality/contracts.py` (validation rules + `--inject-anomalies` synthetic weather injector) and Bronze → Silver/Quarantine → Gold/SCD2 local DuckDB/PySpark pipelines.
+  - [ ] Execute **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `fabric/notebooks/02_silver_cleanse_quarantine.py` and populate `docs/BENCHMARK.md`.
+  - [ ] Verify GitHub Repository Secret `TFNSW_API_KEY` is configured and confirm first automated `scheduled_ingest.yml` run commits Parquet snapshots to `data-snapshots`.
 
 ---
 
@@ -61,11 +62,12 @@ A phase is NOT complete until the agent updates all five streams:
 ```bash
 # Environment setup
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
 # Phase 1 ingestion (local test)
 python -m src.ingestion.open_meteo_extractor --mode backfill --years 3
+python -m src.ingestion.open_meteo_extractor --mode incremental --past-days 2
 python -m src.ingestion.tfnsw_trains_extractor
 python -m src.ingestion.tfnsw_hazards_extractor
 
