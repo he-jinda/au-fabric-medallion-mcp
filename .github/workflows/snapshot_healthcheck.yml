@@ -33,8 +33,11 @@ jobs:
       - name: Check commit freshness and recent run manifests
         env:
           MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
-          # Scheduled completed captures per 24h (see scheduled_ingest.yml / ADR-002):
-          # 30 Sydney Trains runs; Live Traffic Hazards ~hourly across 06:37-23:07 AEDT.
+          # Target completed captures per 24h (see scheduled_ingest.yml / ADR-002 2.3).
+          # These are CAPTURE targets, not cron slots: cron oversamples (59 slots/day)
+          # and the manifest-driven gate captures Sydney Trains at most every ~30 min
+          # (target 30/day; up to ~34 if every evening slot is delivered, so > 100%
+          # is possible) and Live Traffic Hazards ~hourly across 06:37-23:07 AEDT.
           EXPECTED_TRAINS_PER_DAY: "30"
           EXPECTED_HAZARDS_PER_DAY: "17"
           MIN_COMPLETENESS_PCT: "70"
@@ -136,7 +139,8 @@ jobs:
                   print(
                       f"::warning::Capture completeness for '{src}' is {pct:.0f}% "
                       f"({completed}/{expected:.0f}) — below {min_pct:.0f}% target. "
-                      "GitHub cron may be delaying or dropping scheduled slots."
+                      "GitHub cron may be delaying or dropping scheduled slots "
+                      "(see ADR-002 2.3: fall back to an external scheduler if this persists)."
                   )
 
           step_summary = os.environ.get("GITHUB_STEP_SUMMARY")

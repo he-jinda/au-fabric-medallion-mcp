@@ -10,6 +10,7 @@ Covers:
 - True Bronze replayability (gzipped raw payload archiving for ephemeral TfNSW feeds)
 - Run manifest observability for SUCCESS, EMPTY, and FAILED runs (without secret leakage)
 - Mandatory Bronze audit columns and ingestion_date=YYYY-MM-DD Parquet layout
+- Manifest-driven cadence gate (hourly hazards, 30-minute trains on oversampled cron)
 """
 
 from __future__ import annotations
@@ -17,8 +18,9 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import re
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -748,3 +750,148 @@ def test_cadence_cli_prints_only_true_or_false(
     assert exit_code == 0
     assert captured.out.strip() == "true"  # fail-open when the snapshot store is absent
 
+
+# ---------------------------------------------------------------------------
+# 7. Sydney Trains Cadence Gate (oversampled cron + manifest gate, see LL-011)
+# ---------------------------------------------------------------------------
+
+TRAINS_TABLE = "raw_tfnsw_train_trip_updates"
+TRAINS_MIN_INTERVAL_MINUTES = 25
+SCHEDULED_INGEST_WORKFLOW = (
+    Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scheduled_ingest.yml"
+)
+
+
+def _simulate_gated_runs(
+    bronze_root: Path,
+    table_name: str,
+    run_starts_utc: list[datetime],
+    min_interval_minutes: float,
+) -> list[datetime]:
+    """Replay workflow runs through the gate; a due run writes a SUCCESS manifest."""
+    captured: list[datetime] = []
+    for run_start in run_starts_utc:
+        due, _ = is_capture_due(
+            bronze_root, table_name, min_interval_minutes, now_utc=run_start
+        )
+        if due:
+            # The extractor stamps the manifest ~1 minute after the gate ran.
+            _write_manifest(bronze_root, table_name, run_start + timedelta(minutes=1), "SUCCESS")
+            captured.append(run_start)
+    return captured
+
+
+def test_cadence_trains_gate_turns_15_minute_slots_into_30_minute_captures(
+    tmp_path: Path,
+) -> None:
+    # Every oversampled slot delivered on time (20:07 ... 23:52 UTC, 16 runs).
+    first = datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc)
+    runs = [first + timedelta(minutes=15 * i) for i in range(16)]
+
+    captured = _simulate_gated_runs(tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES)
+
+    assert captured == runs[::2]  # :07 and :37 capture, :22 and :52 exit cheaply
+    gaps = {(b - a).total_seconds() / 60 for a, b in zip(captured, captured[1:])}
+    assert gaps == {30.0}
+
+
+def test_cadence_trains_gate_self_heals_within_one_slot_after_dropped_or_late_run(
+    tmp_path: Path,
+) -> None:
+    # 20:07 delivered; 20:22 delivered 9 min late; 20:37 dropped by the scheduler;
+    # 20:52 delivered; then the pattern re-anchors on the delivered runs.
+    runs = [
+        datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc),
+        datetime(2026, 12, 21, 20, 31, tzinfo=timezone.utc),  # 23 min after capture
+        datetime(2026, 12, 21, 20, 52, tzinfo=timezone.utc),  # 44 min after capture
+        datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc),  # 14 min after capture
+        datetime(2026, 12, 21, 21, 22, tzinfo=timezone.utc),  # 29 min after capture
+    ]
+
+    captured = _simulate_gated_runs(tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES)
+
+    assert captured == [runs[0], runs[2], runs[4]]
+
+
+def test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence(
+    tmp_path: Path,
+) -> None:
+    # Real trains manifest timestamps from data-snapshots (2026-12-18 UTC, first
+    # scheduled morning), including the shortest delivered gap observed in the
+    # first 3 days (22:07:27 -> 22:34:06 = 26.6 min). The gate may only remove
+    # surplus oversampled runs, never a run the old 30-slot schedule delivered.
+    delivered = [
+        datetime(2026, 12, 18, 20, 37, 26, tzinfo=timezone.utc),
+        datetime(2026, 12, 18, 21, 13, 10, tzinfo=timezone.utc),
+        datetime(2026, 12, 18, 22, 7, 27, tzinfo=timezone.utc),
+        datetime(2026, 12, 18, 22, 34, 6, tzinfo=timezone.utc),
+        datetime(2026, 12, 18, 23, 18, 14, tzinfo=timezone.utc),
+    ]
+
+    for capture_ts in delivered:
+        # The gate runs up to ~1 minute before the extractor stamps its manifest.
+        due, reason = is_capture_due(
+            tmp_path,
+            TRAINS_TABLE,
+            TRAINS_MIN_INTERVAL_MINUTES,
+            now_utc=capture_ts - timedelta(minutes=1),
+        )
+        assert due is True, reason
+        _write_manifest(tmp_path, TRAINS_TABLE, capture_ts, "SUCCESS")
+
+
+def test_cadence_gates_trains_and_hazards_independently(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc)
+    _write_manifest(tmp_path, TRAINS_TABLE, now - timedelta(minutes=15), "SUCCESS")
+    _write_manifest(tmp_path, HAZARDS_TABLE, now - timedelta(minutes=59), "SUCCESS")
+
+    trains_due, _ = is_capture_due(tmp_path, TRAINS_TABLE, TRAINS_MIN_INTERVAL_MINUTES, now)
+    hazards_due, _ = is_capture_due(tmp_path, HAZARDS_TABLE, 45, now)
+
+    assert trains_due is False  # surplus oversampled slot for trains ...
+    assert hazards_due is True  # ... can still be the run that captures hazards
+
+
+def _expand_cron_field(field: str) -> list[int]:
+    values: list[int] = []
+    for part in field.split(","):
+        if "-" in part:
+            start, end = part.split("-")
+            values.extend(range(int(start), int(end) + 1))
+        else:
+            values.append(int(part))
+    return values
+
+
+def test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot() -> None:
+    workflow = SCHEDULED_INGEST_WORKFLOW.read_text(encoding="utf-8")
+    crons = re.findall(r'^\s*- cron: "([^"]+)"\s*$', workflow, flags=re.MULTILINE)
+    assert len(crons) == 5
+
+    slots: set[int] = set()  # minutes after 00:00 UTC
+    for cron in crons:
+        minute, hour, dom, month, dow = cron.split()
+        assert (dom, month, dow) == ("*", "*", "*")
+        for h in _expand_cron_field(hour):
+            for m in _expand_cron_field(minute):
+                assert (h * 60 + m) not in slots, f"duplicate slot in {cron!r}"
+                slots.add(h * 60 + m)
+    assert len(slots) == 59
+
+    # Open-Meteo incremental and Sunday static GTFS are gated on this exact string.
+    reconcile = re.search(r'^\s*RECONCILE_CRON: "([^"]+)"\s*$', workflow, flags=re.MULTILINE)
+    assert reconcile is not None
+    assert reconcile.group(1) == crons[-1] == "7 12 * * *"
+    assert workflow.count('"7 12 * * *"') == 2  # schedule entry + RECONCILE_CRON only
+
+    # Daytime window (19:37 UTC -> 07:52 UTC next day) is oversampled every 15 min,
+    # and the trains gate interval sits between one and two slot widths.
+    window = sorted((s - (19 * 60 + 37)) % 1440 for s in slots)
+    daytime = [s for s in window if s <= (7 * 60 + 52 - (19 * 60 + 37)) % 1440]
+    assert {b - a for a, b in zip(daytime, daytime[1:])} == {15}
+    interval = re.search(r'TRAINS_MIN_INTERVAL_MINUTES: "(\d+)"', workflow)
+    assert interval is not None
+    assert 15 < int(interval.group(1)) == TRAINS_MIN_INTERVAL_MINUTES < 30
+
+    # A run where nothing is due must be decided before Python is installed.
+    assert workflow.index("id: gate") < workflow.index("actions/setup-python")

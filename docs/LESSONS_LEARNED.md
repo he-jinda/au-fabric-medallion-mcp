@@ -98,3 +98,14 @@ Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were a
 - **Regression Test**: `test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot`, `test_cadence_ignores_failed_runs_other_tables_and_corrupt_manifests`, `test_cadence_cli_prints_only_true_or_false`.
 - **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"Scheduling decisions (run/skip a source) must be derived from persisted run state, not from trigger identity or wall-clock assumptions, and must fail open."* (pending approval)
 
+
+---
+
+## Phase 1.7 Lessons (Trains Cadence Restoration)
+
+### [LL-011] Nominal Schedule ≠ Delivered Schedule — Measure Delivery Before Designing Analysis Around a Cadence
+- **Error**: Phase 1.6 scheduled 30 cron slots/day and `ADR-002` §2.3 built an analysis default on that cadence (`prediction_lead_minutes <= 15`). Run manifests on `data-snapshots` showed GitHub Actions delivered **20 of 30** slots on the first full day (67%), about one run per hour (median gap 56 min; 3 AM-peak snapshots instead of 5). `LL-010` had already recorded that slots can be dropped, but the fix then only hardened *which source runs*; the trains cadence itself was still assumed to equal the cron text.
+- **Root Cause**: Treating a best-effort scheduler's configuration as the delivered sampling rate, and fixing a downstream analytical threshold before measuring the upstream delivery it depends on. One observed morning (4 of 5 slots) was read as "occasional drops" rather than extrapolated to a full day.
+- **Fix**: Cron is now only a *trigger supply*: it oversamples (59 slots/day) and the capture decision for trains is made from stored run manifests (`>= 25` min since the last completed capture, fail-open), the same pattern as hazards. Delivery is measured against capture targets, with an explicit threshold (`< ~80%` of 30/day after 24 h) for switching to an external scheduler. The analysis default is flagged for re-justification if the cadence is not restored.
+- **Regression Test**: `test_cadence_trains_gate_turns_15_minute_slots_into_30_minute_captures`, `test_cadence_trains_gate_self_heals_within_one_slot_after_dropped_or_late_run`, `test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence`, `test_cadence_gates_trains_and_hazards_independently`, `test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot`.
+- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"A configured schedule is a request, not a measurement. Before any metric, threshold, or grain depends on a sampling cadence, measure the delivered cadence from persisted run records over at least one full cycle, and state a numeric trigger for the fallback."* (pending approval; overlaps the pending `LL-010` guardrail — merge the two into one rule when applied)
