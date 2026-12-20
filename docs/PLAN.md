@@ -61,13 +61,15 @@ au-fabric-medallion-mcp/
 │   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
 ├── fabric/
-│   ├── notebooks/
-│   │   ├── 01_bronze_ingest.py
-│   │   ├── 02_silver_cleanse_quarantine.py
-│   │   └── 03_gold_star_schema_scd2.py
+│   ├── workspace/                    # Fabric workspace items in Git format (ADR-003): thin notebooks over src/ + PBIP
+│   │   ├── 01_bronze_ingest.Notebook/                # .platform + notebook-content.py
+│   │   ├── 02_silver_cleanse_quarantine.Notebook/
+│   │   ├── 03_gold_star_schema_scd2.Notebook/
+│   │   ├── SydneyWeatherTransport.SemanticModel/     # definition.pbism + definition/ (TMDL tables, relationships & DAX measures)
+│   │   ├── SydneyWeatherTransport.Report/
+│   │   └── SydneyWeatherTransport.pbip
 │   └── sql/
 │       └── qa_reconciliation.sql
-├── powerbi/semantic_model/           # TMDL tables, relationships & DAX measures
 ├── mcp_server/
 │   ├── server.py                     # Read-only FastMCP QA & reconciliation server
 │   └── requirements.txt
@@ -90,8 +92,11 @@ au-fabric-medallion-mcp/
 ├── .gitignore
 ├── AGENTS.md
 ├── README.md
-└── requirements.txt
+├── requirements.txt                  # Runtime dependencies (installed by the scheduled ingest)
+└── requirements-dev.txt              # PySpark + delta-spark pinned to Fabric Runtime 2.0, ruff (ADR-003)
 ```
+
+> Transformation engine (PySpark + Delta Lake), pinned versions, the local Spark environment and the Fabric / Power BI item layout are defined in `docs/ADR/ADR-003-transformation-engine-and-fabric-layout.md` (`Proposed`).
 
 ---
 

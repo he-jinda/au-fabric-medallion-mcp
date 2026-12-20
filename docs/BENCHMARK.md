@@ -3,7 +3,7 @@
 ## 1. Benchmark Objective
 Evaluate two frontier AI coding agents head-to-head on a realistic, production-grade **Data Engineering** task under identical constraints, skills, and unit tests.
 
-- **Target Deliverable**: `fabric/notebooks/02_silver_cleanse_quarantine.py` (Bronze → Silver idempotent `MERGE` + multi-source `silver_quarantine` routing + `audit_pipeline_runs` logging).
+- **Target Deliverable**: the Silver transformation module under `src/` (PySpark + Delta Lake; public entry points fixed by `src/quality/contracts.py`) and its thin Fabric wrapper `fabric/workspace/02_silver_cleanse_quarantine.Notebook/notebook-content.py` — Bronze → Silver idempotent `MERGE` + multi-source `silver_quarantine` routing + `audit_pipeline_runs` logging. Engine, pinned versions and layout: `docs/ADR/ADR-003-transformation-engine-and-fabric-layout.md`.
 - **Controlled Variables**:
   - Identical starting commit on `main` (end of Phase 1).
   - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`).

@@ -1,0 +1,15 @@
+# Development and transformation dependencies (see docs/ADR/ADR-003).
+# NOT installed by .github/workflows/scheduled_ingest.yml, which uses
+# requirements.txt only and must stay lean during the capture window.
+#
+# Requires Python 3.13 and Java 21 (Microsoft Fabric Runtime 2.0). Use the Dev
+# Container or WSL2; native Windows Spark is not supported in this project.
+-r requirements.txt
+
+# Spark + Delta Lake, pinned to Microsoft Fabric Runtime 2.0 (Spark 4.1, Delta Lake 4.2).
+# delta-spark 4.2.0 declares pyspark>=4.0.1,<=4.1.1, so pyspark is pinned to 4.1.1.
+pyspark==4.1.1
+delta-spark==4.2.0
+
+# Lint / format
+ruff>=0.17,<0.18
