@@ -1,0 +1,159 @@
+# Sydney Weather & Transport Delay Lakehouse (`au-fabric-medallion-mcp`)
+
+A local-first Microsoft Fabric / Power BI data engineering portfolio project that combines three years of hourly Sydney weather with automated snapshots of Sydney Trains real-time delays and Live Traffic hazards, built on a Medallion (Bronze → Silver → Gold) architecture with quarantine governance.
+
+## Business Question
+
+> How do hourly rainfall, wind speed, and severe weather across Sydney corridors correlate with Sydney Trains delays and Live Traffic hazards during peak commute hours?
+
+The project reports **correlation**, not causation, and states its sample sizes and sampling limits alongside every result.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        OM["Open-Meteo API<br/>hourly weather, 4 Sydney corridors"]
+        TR["TfNSW GTFS-Realtime v2<br/>Sydney Trains trip updates"]
+        HZ["TfNSW Live Traffic<br/>hazards GeoJSON"]
+        ST["TfNSW static GTFS<br/>Sydney Trains stops and routes"]
+    end
+
+    GA["GitHub Actions<br/>scheduled_ingest.yml"]
+
+    subgraph Snapshots["data-snapshots branch (isolated, orphan)"]
+        BR["Bronze Parquet<br/>+ gzipped raw payloads<br/>+ JSON run manifests"]
+    end
+
+    subgraph Local["Local-first transforms (DuckDB / PySpark + pytest)"]
+        SV["Silver<br/>cleansed, idempotent MERGE"]
+        QR["silver_quarantine<br/>zero silent drops"]
+        GD["Gold star schema<br/>SCD Type 2 station dimension"]
+    end
+
+    FB["Microsoft Fabric<br/>Lakehouse validation"]
+    PBI["Power BI<br/>TMDL semantic model"]
+    MCP["Read-only MCP<br/>QA server"]
+
+    OM --> GA
+    TR --> GA
+    HZ --> GA
+    ST --> GA
+    GA --> BR
+    BR -.-> SV
+    BR -.-> QR
+    SV -.-> GD
+    GD -.-> FB
+    FB -.-> PBI
+    GD -.-> MCP
+    QR -.-> MCP
+```
+
+Solid arrows are built and running; dashed arrows are planned (see [Current Status](#current-status)).
+
+Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
+
+- [`ADR-001`](docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md) — UTC primary keys (Sydney local time is a reporting attribute only) and the isolated `data-snapshots` branch.
+- [`ADR-002`](docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md) — static GTFS, the station → weather-corridor join rule, capture cadence, raw payload replay and run manifests.
+
+## Current Status
+
+| Phase | Scope | Status |
+| :-- | :-- | :-- |
+| 0 | Project charter, governance, AI agent guardrails | Done |
+| 1 – 1.6 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, daily health check | Done — capture running |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | Next |
+| 3 | Read-only MCP QA server, CI, Microsoft Fabric validation | Planned |
+| 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
+
+The authoritative status, guardrails and working rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); the engineering log is [`docs/DEVLOG.md`](docs/DEVLOG.md).
+
+## Capture Schedule — Scheduled vs Actually Delivered
+
+Sydney Trains trip updates and Live Traffic hazards are ephemeral feeds with no historical replay API, so GitHub Actions captures them into the `data-snapshots` branch over a 60-day window (2026-12-18 → ~2027-02-16).
+
+| Source | Scheduled | Delivered (measured) |
+| :-- | :-- | :-- |
+| Sydney Trains GTFS-R | 30 slots/day: `06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, `23:07` AEDT | **20 of 30 on the first full day (67%)** — about one run per hour; median gap 56 min (min 27, max 75); 3 snapshots in the 07:00–09:30 AM peak instead of 5 |
+| Live Traffic Hazards | ~hourly (captured when the last completed capture is ≥ 45 min old) | 17 on the first full day, in line with the ~hourly target |
+| Open-Meteo weather | 3-year backfill once, then daily incremental (`past_days=2`) | Daily runs delivered |
+| Static GTFS stops | Weekly (Sunday) | First weekly run delivered |
+
+Measured from the run manifests on `data-snapshots` at commit `2a73702` (2026-12-19 → 2026-12-21). Every manifest in that period has status `SUCCESS`: the gap between scheduled and delivered is GitHub's best-effort cron delivery, not extraction failure. All analysis uses the actual `snapshot_ts_utc` in the data, never the nominal slot time. A change that oversamples cron and gates Sydney Trains capture on stored run state is in review; this section will be updated with re-measured figures once it is merged.
+
+## Repository Layout
+
+```text
+.github/workflows/   scheduled_ingest.yml (capture), snapshot_healthcheck.yml (freshness + completeness)
+src/ingestion/       base_extractor.py, cadence.py and one extractor per source
+tests/               pytest suite for the ingestion layer
+docs/                PLAN, ADRs, DEVLOG, LESSONS_LEARNED, BENCHMARK, proposals
+skills/              AI agent skills: core-data-qa (platform-agnostic), fabric-adapter (Fabric / Power BI)
+fabric/ powerbi/ mcp_server/ templates/   scaffolds for Phases 2–4
+```
+
+Raw data is never committed to `main`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
+
+## Local Commands
+
+```bash
+# Environment setup
+python -m venv .venv
+source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# Run the test suite
+pytest tests/test_pipeline.py -v
+
+# Open-Meteo (no API key required)
+python -m src.ingestion.open_meteo_extractor --mode incremental --past-days 2
+python -m src.ingestion.open_meteo_extractor --mode backfill --years 3
+
+# TfNSW extractors (require TFNSW_API_KEY in .env — see .env.example)
+python -m src.ingestion.tfnsw_trains_extractor
+python -m src.ingestion.tfnsw_hazards_extractor
+python -m src.ingestion.tfnsw_static_stops_extractor
+```
+
+A free TfNSW Open Data Hub API key is required for the TfNSW extractors. Keys are loaded from environment variables only and are never committed or logged.
+
+## Data Sources & Licences
+
+**The code and the data in this repository are licensed separately.**
+
+### Code
+
+The source code, tests, workflows and documentation on the `main` branch are released under the [MIT License](LICENSE).
+
+### Third-party data
+
+The MIT License does **not** apply to the data on the `data-snapshots` branch. That data belongs to its original providers and is redistributed here under their licences:
+
+| Provider | Datasets used | Licence |
+| :-- | :-- | :-- |
+| [Transport for NSW (TfNSW) Open Data Hub](https://opendata.transport.nsw.gov.au/) | [Public Transport – Realtime Trip Update v2](https://opendata.transport.nsw.gov.au/data/dataset/public-transport-realtime-trip-update-v2) (Sydney Trains), [Public Transport – Timetables – For Realtime](https://opendata.transport.nsw.gov.au/data/dataset/public-transport-timetables-realtime) (Sydney Trains), [Live Traffic Hazards](https://opendata.transport.nsw.gov.au/data/dataset/live-traffic-hazards) | [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) — see the TfNSW [Data Licence](https://opendata.transport.nsw.gov.au/datalicence) |
+| [Open-Meteo](https://open-meteo.com/) | Historical Weather (Archive) API and Forecast API, hourly variables for four Sydney locations | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — see the Open-Meteo [Licence](https://open-meteo.com/en/licence) and [Terms](https://open-meteo.com/en/terms) |
+
+**Attribution**
+
+- Contains data sourced from Transport for NSW (TfNSW Open Data Hub), licensed under CC BY 4.0.
+- [Weather data by Open-Meteo.com](https://open-meteo.com/), licensed under CC BY 4.0. Open-Meteo aggregates open data from national weather services; the upstream sources are listed on its licence page.
+
+**Changes made to the data**
+
+The data on `data-snapshots` has been transformed from the providers' original formats:
+
+- TfNSW Protobuf (GTFS-Realtime), GeoJSON and GTFS CSV responses, and Open-Meteo JSON responses, are parsed and flattened into Parquet tables.
+- Audit columns are added to every row (`_source_system`, `_ingestion_ts_utc`, `_batch_id`, `_raw_payload_hash`), and a Sydney local timestamp is derived from the UTC timestamp for reporting.
+- The original TfNSW real-time and hazards responses are also kept unmodified as gzipped files (`.pb.gz`, `.geojson.gz`) so the Parquet tables can be rebuilt. For the static GTFS timetable only a subset is kept (stops and routes, as gzipped JSON).
+- No records are corrected or removed at this stage; malformed and partial records are preserved and flagged.
+
+Later phases will add cleansed and aggregated tables derived from this data; those are derivative works under the same attribution requirements.
+
+**No endorsement, no warranty**
+
+This is an independent, non-commercial educational portfolio project. It is not affiliated with, endorsed by, or an official product of Transport for NSW, the NSW Government, Sydney Trains or Open-Meteo, and it uses none of their logos or trade marks. The snapshots are point-in-time copies taken by a best-effort scheduled job; they may be incomplete, delayed or inaccurate and must not be used for journey planning, safety or operational decisions. For current information use the providers' own services.
+
+**Open-Meteo usage note**
+
+Open-Meteo's free API is offered for non-commercial use only. This project calls it once per day for four locations (plus a one-off historical backfill) as a non-commercial educational project. Anyone reusing this code for commercial purposes needs an Open-Meteo API subscription.

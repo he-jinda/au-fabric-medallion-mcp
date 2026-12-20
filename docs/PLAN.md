@@ -89,6 +89,7 @@ au-fabric-medallion-mcp/
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
+├── LICENSE                           # MIT (code only; third-party data licences are in README.md)
 ├── README.md
 └── requirements.txt
 ```
