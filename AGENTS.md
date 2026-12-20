@@ -63,6 +63,8 @@ A phase is NOT complete until the agent updates all six streams:
    - The reviewer validates rules against real `data-snapshots` data where possible and reports findings as `Must fix` / `Should fix` / `Note`.
    - Findings the author missed are logged in `docs/LESSONS_LEARNED.md` (stream 4). The human project lead decides what is accepted.
 
+**Every session (not only at phase end)**: before ending a session, the agent **overwrites** Section 7 (Session Handoff) — never appends to it — and keeps it to 10 lines or fewer: date, agent/model, branch, what was done, next step, open issues. History belongs in `docs/DEVLOG.md`, not in the handoff block.
+
 ---
 
 ## 6. Key Local Commands
@@ -88,3 +90,14 @@ pytest tests/test_pipeline.py -v
 # Run local read-only FastMCP QA server (Phase 3+)
 python mcp_server/server.py
 ```
+
+---
+
+## 7. Session Handoff (Overwritten at the End of Every Session — Max 10 Lines)
+- **Date**: 2026-12-21 (AEDT)
+- **Agent / Model**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
+- **Branch**: `docs/t3-entry-files-session-handoff` (from `main` @ `d06af87`)
+- **Done**: From `docs/proposals/2026-12-21-handoff-to-code.md` (the file is on the T1 branch): T1 Option A on `feat/t1-trains-cadence-gate` @ `25fa3dd`; T2 on `docs/t2-license-readme` @ `263cda2` plus the `data-snapshots` README @ `aba5351`; T3 on this branch. All pushed; none merged into `main`.
+- **Next**: Cross-model review of T1 (Section 5.6), then merge T1, T2, T3. After T1 merges: confirm the next 3–4 scheduled runs, measure trains completeness for 24 h, and refresh the capture table in `README.md`. Then T4, T5, T6, T7.
+- **Lead decisions (2026-12-21)**: T2 code licence = MIT; T6 = apply both pending guardrails (`LL-009`, `LL-010`); T7 = PySpark + `delta-spark` confirmed.
+- **Open issues**: Section 3 and `docs/DEVLOG.md` do not yet record T2/T3, and `docs/PLAN.md` §3 does not yet list `CLAUDE.md` / `GEMINI.md` (both deferred to avoid merge conflicts with the T1 and T2 branches); TfNSW Acceptable Use Policy not yet read.
