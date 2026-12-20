@@ -11,11 +11,14 @@
 ## 2. Mandatory Onboarding Order (Read Before Acting)
 Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session MUST read these files in order before writing or modifying code:
 1. `AGENTS.md` (this file — current state, guardrails, and sync rules)
-2. `docs/PLAN.md` (frozen v1 architecture blueprint, schemas, and roadmap)
-3. `skills/core-data-qa/SKILL.md` (80% platform-agnostic data engineering guardrails)
-4. `skills/fabric-adapter/SKILL.md` (20% Microsoft Fabric & Power BI specifics)
-5. `docs/LESSONS_LEARNED.md` (historical bugs & pitfalls — avoid repeating past mistakes)
-6. `docs/DEVLOG.md` (completed phases and architectural trade-offs)
+2. `docs/HANDOVER.md` (live state of every branch, review queue, execution queue, lead decisions and open issues — read in full)
+3. `docs/PLAN.md` (frozen v1 architecture blueprint, schemas, and roadmap)
+4. `skills/core-data-qa/SKILL.md` (80% platform-agnostic data engineering guardrails)
+5. `skills/fabric-adapter/SKILL.md` (20% Microsoft Fabric & Power BI specifics)
+6. `docs/LESSONS_LEARNED.md` (historical bugs & pitfalls — avoid repeating past mistakes)
+7. `docs/DEVLOG.md` (completed phases and architectural trade-offs)
+
+After reading, follow `docs/HANDOVER.md` §1: sync with git, compare the real state with the handover, decide whether you are reviewing or executing, and read the `docs/worklog/` record of any task you review or continue.
 
 ---
 
@@ -63,7 +66,13 @@ A phase is NOT complete until the agent updates all six streams:
    - The reviewer validates rules against real `data-snapshots` data where possible and reports findings as `Must fix` / `Should fix` / `Note`.
    - Findings the author missed are logged in `docs/LESSONS_LEARNED.md` (stream 4). The human project lead decides what is accepted.
 
-**Every session (not only at phase end)**: before ending a session, the agent **overwrites** Section 7 (Session Handoff) — never appends to it — and keeps it to 10 lines or fewer: date, agent/model, branch, what was done, next step, open issues. History belongs in `docs/DEVLOG.md`, not in the handoff block.
+### 5.7 Work Record & Live Handover (Mandatory After Every Part of Work — Not Only at Phase End)
+A *part* is any task, sub-task, review or decision round that ends with something to hand over: a commit, a pushed branch, a review, or a blocked state. Before reporting a part as done — and before ending any session — the agent:
+1. **Writes a work record** in `docs/worklog/` using the template in `docs/worklog/README.md`: goal, starting evidence, steps with the commands that matter, files changed, decisions and rejected alternatives, verification evidence, what was **not** verified, how to review, how to continue, rollback. It must be complete enough for a different AI to review or continue the work without the chat history.
+2. **Overwrites `docs/HANDOVER.md`** so that its state table, review queue, execution queue, lead decisions and open issues are true at that moment. It is a live document: correct it in place, do not append history to it.
+3. **Refreshes Section 7** below (a pointer of 10 lines or fewer).
+
+Rules for both documents: state the exact model ID and commit SHAs; never claim a check that was not run; write for a reader who has no access to the session. They are committed like any other change (diff shown, project lead approves) and are maintained on `main` as docs-only changes — directly or through a short-lived docs branch, as the lead prefers — so that `main` always describes every open branch. Phase-level history still belongs in `docs/DEVLOG.md`.
 
 ---
 
@@ -93,11 +102,8 @@ python mcp_server/server.py
 
 ---
 
-## 7. Session Handoff (Overwritten at the End of Every Session — Max 10 Lines)
-- **Date**: 2026-12-21 (AEDT)
-- **Agent / Model**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
-- **Branch**: `docs/t3-entry-files-session-handoff` (from `main` @ `d06af87`). Five task branches are pushed; none is merged into `main`.
-- **Done** (tasks from `docs/proposals/2026-12-21-handoff-to-code.md`, which is on the T1 branch): T1 Option A → `feat/t1-trains-cadence-gate` @ `25fa3dd`; T2 → `docs/t2-license-readme` @ `263cda2` plus the `data-snapshots` README @ `aba5351`; T3 → this branch; T6 → `docs/t6-apply-ll009-ll010-guardrails` @ `78d887c`; T7 step 1 (`ADR-003` `Proposed`, `requirements-dev.txt`) → `docs/t7-adr-003-engine-layout` @ `5b54244`.
-- **Next**: Cross-model review of T1 and of `ADR-003` (Section 5.6); merge the five branches (pairwise merges were simulated clean). After T1 merges: confirm the next 3–4 scheduled runs, measure trains completeness for 24 h, refresh the capture table in `README.md`. Then T4, T5 (Spark tests need Python 3.13, not the 3.12 in the handoff), T7 steps 3–4.
-- **Lead decisions (2026-12-21)**: T1 = Option A; T2 = MIT; T6 = both guardrails applied; T7 = PySpark + `delta-spark`. **Still to decide**: the local Spark environment (Docker Desktop, WSL2 or Codespaces) and the pending `LL-011` guardrail.
-- **Open issues**: `ADR-003` smoke test not run (the lead's workstation has Java 11, no Docker, no WSL). Section 3 and `docs/DEVLOG.md` do not yet record T2, T3, T6, T7; `docs/PLAN.md` §3 does not list `CLAUDE.md` / `GEMINI.md`; Section 3 and `skills/fabric-adapter` still use `fabric/notebooks/` paths. TfNSW Acceptable Use Policy not read. No automated capture had landed on `data-snapshots` after `aba5351` by 23:33 UTC on 2026-12-20 — confirm the next one did.
+## 7. Session Handoff (Pointer — Refreshed With `docs/HANDOVER.md` — Max 10 Lines)
+- **Full state and instructions**: `docs/HANDOVER.md` — read it in full and follow its §1. Step-by-step records: `docs/worklog/`.
+- **Last updated**: 2026-12-21 10:55 AEDT — Claude Code, Claude Fable 5.2 (`claude-fable-5-2`), on `docs/t3-entry-files-session-handoff`.
+- **Headline**: Five task branches (T1, T2, T3, T6, T7 step 1) are pushed and none is merged; `main` = `d06af87`. T1 and `ADR-003` wait for a cross-model review; the `ADR-003` smoke test has never been run.
+- **If you are a different model from Claude Fable 5.2**: start with the review queue (`docs/HANDOVER.md` §4). **Otherwise**: the execution queue (§6). Decisions waiting on the project lead are in §7 there.
