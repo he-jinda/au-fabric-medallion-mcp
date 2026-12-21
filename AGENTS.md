@@ -3,22 +3,24 @@
 ## 1. Project Identity
 - **Project**: Sydney Weather & Transport Delay Lakehouse (`au-fabric-medallion-mcp`)
 - **Scope (v1 Frozen)**: Enterprise-grade Microsoft Fabric & Power BI portfolio combining **Open-Meteo (3-year backfill + daily incremental)** and **TfNSW Sydney Trains GTFS-R v2 + Live Traffic Hazards (30-day automated snapshots)**.
-- **Target Audience**: Australian (Sydney) Data Engineering & Analytics Engineering Hiring Managers.
-- **Operating Model**: Local-first development (DuckDB / Local PySpark + `pytest`) for FinOps cost control, followed by targeted Microsoft Fabric validation.
+- **Target Audience**: Australian (Sydney) Data Analyst, BI Developer (Power BI / Microsoft Fabric), and Analytics Engineering Hiring Managers.
+- **Operating Model**: Local-first development (`dbt-duckdb` + `deltalake` + `pytest`) for FinOps cost control, followed by targeted Microsoft Fabric Pure Python Notebook & Power BI PBIP/TMDL validation.
 
 ---
 
 ## 2. Mandatory Onboarding Order (Read Before Acting)
 Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session MUST read these files in order before writing or modifying code:
 1. `AGENTS.md` (this file — current state, guardrails, and sync rules)
-2. `docs/HANDOVER.md` (live state of every branch, review queue, execution queue, lead decisions and open issues — read in full)
+2. Local-only private handover files (gitignored on the lead's workstation — read in full when present):
+   - `docs/HANDOVER.md` (live state of every branch, review queue, execution queue, lead decisions and open issues)
+   - `docs/LEAD_REQUIREMENTS.md` (consolidated, de-duplicated project-lead preferences and superseded decisions)
 3. `docs/PLAN.md` (frozen v1 architecture blueprint, schemas, and roadmap)
 4. `skills/core-data-qa/SKILL.md` (80% platform-agnostic data engineering guardrails)
 5. `skills/fabric-adapter/SKILL.md` (20% Microsoft Fabric & Power BI specifics)
 6. `docs/LESSONS_LEARNED.md` (historical bugs & pitfalls — avoid repeating past mistakes)
 7. `docs/DEVLOG.md` (completed phases and architectural trade-offs)
 
-After reading, follow `docs/HANDOVER.md` §1: sync with git, compare the real state with the handover, decide whether you are reviewing or executing, and read the `docs/worklog/` record of any task you review or continue.
+After reading, follow `docs/HANDOVER.md` §1 (when present locally): sync with git, compare the real state with the handover, decide whether you are reviewing or executing, and read the local `docs/worklog/` record of any task you review or continue.
 
 ---
 
@@ -28,12 +30,12 @@ After reading, follow `docs/HANDOVER.md` §1: sync with git, compare the real st
   - [x] Phase 0: Finalised v1 `docs/PLAN.md`, `AGENTS.md`, `.gitignore`, `docs/BENCHMARK.md`, `skills/core-data-qa/SKILL.md`, and `skills/fabric-adapter/SKILL.md`.
   - [x] Phase 1: Initialised Git (`main` + orphan `data-snapshots`), pushed both branches to GitHub, scaffolded repository structure, `requirements.txt`, `.env.example`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`, and `docs/LEARNING_GUIDE.md` (gitignored). Implemented `src/ingestion/` (`base_extractor.py`, `open_meteo_extractor.py`, `tfnsw_trains_extractor.py`, `tfnsw_hazards_extractor.py`), `.github/workflows/scheduled_ingest.yml`, and `tests/test_pipeline.py` (10/10 `pytest` passing + live Open-Meteo 3-year backfill 105,312 rows & incremental 288 rows verified). Configured `TFNSW_API_KEY` GitHub Secret, confirmed first green GitHub Actions `backfill` run landing Parquet snapshots onto `data-snapshots`, and closed Phase 1 self-improvement loop in `skills/core-data-qa/SKILL.md`.
   - [x] Phase 1.5 (Hardening): Remediated peer-review findings — added gzipped raw payload archiving (`_raw_payloads/*.gz`) for ephemeral TfNSW feeds and JSON run manifests (`_manifests/*.json` for `SUCCESS`/`EMPTY`/`FAILED`) in `base_extractor.py`; implemented weekly `tfnsw_static_stops_extractor.py` (`v1/gtfs/schedule/sydneytrains`); authored `docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md` (Haversine 45 km nearest-centroid corridor rule + peak 30-min cadence); upgraded `scheduled_ingest.yml` (11x/day off-`:00` peak TfNSW, 1x/day Open-Meteo, 1x/week Static GTFS); added daily `snapshot_healthcheck.yml`; aligned `docs/PLAN.md` (deferred `Service Alerts` to v2); expanded `tests/test_pipeline.py` to 14/14 passing; verified both `scheduled_ingest.yml` (Run #2: 1,073 trains, 56 hazards, 1,213 static stops) and `snapshot_healthcheck.yml` (Run #1) live on GitHub Actions (`data-snapshots` commit `4f73e54`) and logged `LL-006` (regional stations & `Non Revenue` route labels) for Phase 2 `dim_station_scd2`.
-  - [x] Phase 1.6 (Capture Window & Hazards Cadence — cross-model reviewed, see `docs/proposals/2026-12-19-pre-phase2-proposal.md`): widened `scheduled_ingest.yml` to 30 runs/day (`06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, `23:07` AEDT) to add a midday/evening off-peak control group; Sydney Trains every run, Live Traffic Hazards ~hourly via manifest-driven fail-open gate `src/ingestion/cadence.py` (`>= 45` min since last completed capture); removed duplicated `raw_properties_json` from hazards Parquet + ZSTD (`147.7 KB → 16.3 KB` on live payload, raw kept in `.geojson.gz`); added capture-completeness metric to `snapshot_healthcheck.yml`; `tests/test_pipeline.py` 20/20 passing; `ADR-002` §2.3/§2.4/§2.6/§3 and `PLAN.md` updated; logged `LL-009`, `LL-010`. **Open follow-ups**: re-check weekday snapshot sizes in mid-January (first weekday measured 2026-12-21: `≈ 1.13×`, see `ADR-002` §3); add `LICENSE` + data attribution + `README.md`; disable the schedule at the end of the capture window (~2027-02-16).
-- **In Review (not complete until the §5.6 gate and the delivery measurement pass)**:
-  - [ ] Phase 1.7 (Trains Cadence Restoration — `docs/proposals/2026-12-21-handoff-to-code.md` T1 Option A, branch `feat/t1-trains-cadence-gate`): measured on `data-snapshots` that GitHub cron delivered only 20 of 30 slots/day (67%, median gap 56 min, 3 AM-peak snapshots instead of 5); `scheduled_ingest.yml` now oversamples at 59 cron slots/day and gates Sydney Trains on stored run manifests (`>= 20` min since last completed capture via `src/ingestion/cadence.py`, fail-open with a `::warning::` and a health-check upper bound; reconciliation slot and manual dispatch always capture); the gate runs on system `python3` before Python setup so a run with nothing due exits green without install or commit; `run_static_gtfs` dispatch default is now `false`; `tests/test_pipeline.py` 27/27 passing (trains gate simulation, real-timestamp regression, workflow cron and fail-open contracts); `ADR-002` §2.3/§2.4/§3 amended as `Proposed`, `PLAN.md` §2/§3 updated, `LL-011`–`LL-014` logged. Cross-model review R1 (Gemini 4 Neon) found 0 Must fix / 4 Should fix; the fixes are applied on the branch. **Pending**: re-check of the R1 fixes; confirm the first 3–4 scheduled runs after merge; measure trains completeness for 24 h (fallback to an external scheduler if `< ~80%` of 30/day); project-lead decision on the `LL-011`–`LL-013` guardrail proposals.
+  - [x] Phase 1.6 (Capture Window & Hazards Cadence — cross-model reviewed): widened `scheduled_ingest.yml` to 30 runs/day (`06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, `23:07` AEDT); Live Traffic Hazards ~hourly via `src/ingestion/cadence.py` (`>= 45` min); removed duplicated `raw_properties_json` from hazards Parquet + ZSTD (`147.7 KB → 16.3 KB`); added capture-completeness metric to `snapshot_healthcheck.yml`; added MIT `LICENSE`, `README.md`, and third-party data attribution; applied `LL-009` & `LL-010` guardrails to `skills/core-data-qa/SKILL.md`. **Open follow-ups**: re-check weekday snapshot sizes in mid-January (first weekday 2026-12-21: `≈ 1.13×`); disable capture schedules around `2027-02-16`.
+  - [x] Phase 1.7 (Trains Cadence Restoration — cross-model reviewed R1 + R1b, merged at `f95d88e`): oversampled `scheduled_ingest.yml` to 59 slots/day + manifest-driven Sydney Trains cadence gate (`>= 20` min via `src/ingestion/cadence.py`, fail-open with `::warning::` + `MAX_COMPLETENESS_PCT=150` healthcheck bound); `tests/test_pipeline.py` **27/27 passing**; `ADR-002` §2.3/§2.4/§2.6/§3 amended; `LL-011`–`LL-014` logged. **Pending**: 24 h post-merge delivery measurement (E1) and lead decision on `LL-011`–`LL-013` guardrails.
 - **Immediate Priority (Phase 2)**:
-  - [ ] Implement `src/quality/contracts.py` (validation rules + `--inject-anomalies` synthetic weather injector) and Bronze → Silver/Quarantine → Gold/SCD2 local DuckDB/PySpark pipelines.
-  - [ ] Execute **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `fabric/notebooks/02_silver_cleanse_quarantine.py` and populate `docs/BENCHMARK.md`.
+  - [ ] Finalise revised `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL — live Windows Python 3.12 smoke test passed).
+  - [ ] Implement `src/quality/contracts.py` (validation rules + `--inject-anomalies`) and frozen acceptance tests.
+  - [ ] Execute **Gemini 4 Neon (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta `MERGE`, and populate `docs/BENCHMARK.md`.
 
 ---
 
@@ -68,13 +70,14 @@ A phase is NOT complete until the agent updates all six streams:
    - The reviewer validates rules against real `data-snapshots` data where possible and reports findings as `Must fix` / `Should fix` / `Note`.
    - Findings the author missed are logged in `docs/LESSONS_LEARNED.md` (stream 4). The human project lead decides what is accepted.
 
-### 5.7 Work Record & Live Handover (Mandatory After Every Part of Work — Not Only at Phase End)
-A *part* is any task, sub-task, review or decision round that ends with something to hand over: a commit, a pushed branch, a review, or a blocked state. Before reporting a part as done — and before ending any session — the agent:
-1. **Writes a work record** in `docs/worklog/` using the template in `docs/worklog/README.md`: goal, starting evidence, steps with the commands that matter, files changed, decisions and rejected alternatives, verification evidence, what was **not** verified, how to review, how to continue, rollback. It must be complete enough for a different AI to review or continue the work without the chat history.
-2. **Overwrites `docs/HANDOVER.md`** so that its state table, review queue, execution queue, lead decisions and open issues are true at that moment. It is a live document: correct it in place, do not append history to it.
-3. **Refreshes Section 7** below (a pointer of 10 lines or fewer).
+### 5.7 Local-Only Work Records, Live Handover & Requirements Ledger (Mandatory on Local Workstation)
+To keep the public GitHub repository curated for hiring managers while preserving full technical traceability across Antigravity and Claude Code sessions, the following files are **gitignored (local-only on the project lead's workstation)** and MUST be maintained after every *part* of work:
+1. **Work record** in `docs/worklog/` (following `docs/worklog/README.md`: goal, starting evidence, commands, files changed, decisions, verification evidence, what was **not** verified, how to review/continue, rollback).
+2. **Live handover** in `docs/HANDOVER.md` (overwritten in place with current branch state, review queue, execution queue, lead decisions, and open issues).
+3. **Consolidated lead requirements** in `docs/LEAD_REQUIREMENTS.md` (merge and deduplicate every new or repeated preference/decision from the project lead; move superseded choices to the history table so no AI re-asks settled questions).
+4. **Session pointer** in Section 7 below (refreshed when public `main` milestones change; ≤10 lines).
 
-Rules for both documents: state the exact model ID and commit SHAs; never claim a check that was not run; write for a reader who has no access to the session. They are committed like any other change (diff shown, project lead approves) and are maintained on `main` as docs-only changes — directly or through a short-lived docs branch, as the lead prefers — so that `main` always describes every open branch. Phase-level history still belongs in `docs/DEVLOG.md`.
+Rules: state exact model IDs and commit SHAs; never claim an unrun check; show diffs and wait for project-lead approval before every public commit, push, or merge. Public phase-level history belongs in `docs/DEVLOG.md`.
 
 ---
 
@@ -105,8 +108,7 @@ python mcp_server/server.py
 
 ---
 
-## 7. Session Handoff (Pointer — Refreshed With `docs/HANDOVER.md` — Max 10 Lines)
-- **Full state and instructions**: `docs/HANDOVER.md` — read it in full and follow its §1. Step-by-step records: `docs/worklog/`.
-- **Last updated**: 2026-12-21 11:55 AEDT — Claude Code, Claude Fable 5.2 (`claude-fable-5-2`), on `main`.
-- **Headline**: Review R1 of T1 (Gemini 4 Neon: 0 Must fix, 4 Should fix, 5 Note) is done and its fixes are pushed on `feat/t1-trains-cadence-gate` @ `e24db44` (trains gate interval now 20 min; fail-open raises warnings). T1 waits for a short re-check of the fix commit (R1b), then the merge. R2 (`ADR-003`) and its smoke test remain open.
-- **If you are a different model from Claude Fable 5.2**: do R1b first, then R2 (`docs/HANDOVER.md` §4). **Otherwise**: everything in the execution queue is blocked on R1b / the T1 merge or on lead decision D1.
+## 7. Session Handoff (Pointer — Max 10 Lines)
+- **Local-only private handover & records (gitignored)**: read `docs/HANDOVER.md`, `docs/LEAD_REQUIREMENTS.md`, and `docs/worklog/` on the local workstation before acting.
+- **Last updated**: 2026-12-21 12:50 AEDT — Google Antigravity, Gemini 4 Neon (High), on `main`.
+- **Headline**: T1 (`e24db44`) passed R1b and is merged into `main` (`f95d88e`, 27/27 `pytest`). Internal handover/worklog/proposal files are now gitignored (local-only). Engine decision D1 is `dbt-duckdb` + `deltalake` (Windows Python 3.12 smoke test passed); revised `ADR-003` is up next on `docs/t7-adr-003-dbt-duckdb`.

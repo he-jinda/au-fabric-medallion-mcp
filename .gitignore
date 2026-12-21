@@ -36,8 +36,17 @@ data/gold/*
 *.db
 *.sqlite
 
-# --- Private Study Notes (Keep Public Repo Strictly English) ---
+# --- Private Study Notes, Requirements Ledger & Local AI Handover (Keep Public Repo Curated) ---
 docs/LEARNING_GUIDE.md
+docs/LEAD_REQUIREMENTS.md
+docs/HANDOVER.md
+docs/worklog/
+docs/proposals/
+
+# --- dbt Local Build Artifacts ---
+transform/target/
+transform/logs/
+transform/dbt_packages/
 
 # --- Power BI / Fabric Local Cache ---
 *.pbix
