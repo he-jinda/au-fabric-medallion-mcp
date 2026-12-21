@@ -25,7 +25,7 @@ flowchart LR
         BR["Bronze Parquet<br/>+ gzipped raw payloads<br/>+ JSON run manifests"]
     end
 
-    subgraph Local["Local-first transforms (DuckDB / PySpark + pytest)"]
+    subgraph Local["Local-first transforms (dbt-duckdb + deltalake + pytest)"]
         SV["Silver<br/>cleansed, idempotent MERGE"]
         QR["silver_quarantine<br/>zero silent drops"]
         GD["Gold star schema<br/>SCD Type 2 station dimension"]
@@ -89,7 +89,7 @@ src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 tests/               pytest suite for the ingestion layer
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), fabric-adapter (Fabric / Power BI)
-fabric/ powerbi/ mcp_server/ templates/   scaffolds for Phases 2–4
+fabric/ transform/ mcp_server/ templates/   scaffolds for Phases 2–4
 ```
 
 Raw data is never committed to `main`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.

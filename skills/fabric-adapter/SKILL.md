@@ -8,11 +8,14 @@ description: Project-specific Microsoft Fabric (Pure Python Notebook / Delta Lak
 > **Prerequisite**: Always load and enforce `skills/core-data-qa/SKILL.md` first. This file adds Microsoft Fabric, Power BI, and Sydney domain-specific rules.
 
 ## 1. Local-First FinOps & Fabric `dbt-duckdb` / Delta Conventions (see `ADR-003`)
-- **Local-First Development**: Develop and validate 95% of transformation logic locally on Python 3.12 using **`dbt-duckdb` + `deltalake`** and `pytest` before running thin **Microsoft Fabric Pure Python Notebooks** (2 vCores, minimising CU consumption for ~300–450 MB datasets).
-- **Delta Lake `MERGE` Pattern (`deltalake`)**:
-  - Persist Silver, Quarantine, Audit, and Gold tables as standard Delta Lake tables via `deltalake.DeltaTable.merge(...)` (idempotent upserts directly readable by Power BI Direct Lake).
-  - Deduplicate within the incoming batch in SQL (`ROW_NUMBER() OVER (PARTITION BY <keys> ORDER BY _ingestion_ts_utc DESC)`) before executing `MERGE`, routing batch duplicates to `silver_quarantine` rather than failing or silently dropping them.
-  - Use `con.execute(...).to_arrow_table()` (DuckDB) and `DeltaTable.to_pyarrow_table(engine="datafusion")` (`deltalake >= 1.7`) to avoid deprecated APIs.
+- **Local-First Development & State Ownership**: Develop and validate 95% of transformation logic locally on Python 3.12 using **`dbt-duckdb` + `deltalake`** (`requirements-dev.txt` + pinned `constraints-dev.txt`) and `pytest` before running thin **Microsoft Fabric Pure Python Notebooks** (2 vCores / 16 GB default single-node compute). **Delta Lake tables are the system of record; DuckDB is disposable compute rebuilt from Bronze on each run** — no transformation or SCD2 history may depend on DuckDB file state surviving across runs.
+- **DuckDB UTC Session Pinning**: Always pin `settings: {TimeZone: UTC}` in `transform/profiles.yml` so `CAST(TIMESTAMPTZ AS DATE)` and `EXTRACT(hour ...)` produce identical results across Sydney Windows workstations, UTC Linux CI, and Fabric notebooks.
+- **Delta Lake Storage, Idempotency & Direct Lake Rules (`deltalake`)**:
+  - **Business Silver & Gold tables**: Persist via `deltalake.DeltaTable.merge(...)` on composite non-null UTC business keys. Deduplicate within each incoming `_batch_id` in SQL (`ROW_NUMBER() OVER (PARTITION BY _batch_id, <keys> ORDER BY _ingestion_ts_utc DESC)`) before executing `MERGE` (routing batch duplicates to `silver_quarantine`), AND assert key uniqueness on the Delta table *after* `MERGE` (`deltalake` inserts duplicate source rows without error into an empty target).
+  - **Quarantine & Audit tables (`silver_quarantine`, `audit_pipeline_runs`)**: NEVER use business-key `MERGE` (SQL `NULL = NULL` is false, causing NULL-key rows to duplicate on every replay). Persist via atomic per-batch replace — `write_deltalake(..., mode="overwrite", predicate="source_table = '<src>' AND _batch_id = '<batch_id>'")` — or a guaranteed non-null surrogate key.
+  - **Direct Lake Timestamp & Protocol Guardrail**: Every timestamp column written to Delta MUST be **`TIMESTAMPTZ`** (UTC instant). NEVER write a DuckDB naive `TIMESTAMP` (e.g., from `ts_utc AT TIME ZONE 'Australia/Sydney'` or `CAST(current_timestamp AS TIMESTAMP)`) to Delta — `deltalake` writes it as `timestamp_ntz`, bumping protocol to reader `3` / writer `7` (`timestampNtz`), which is unsupported by Power BI Direct Lake and SQL analytics endpoints. Use `date_key` / `hour` / commute-band keys or `VARCHAR` (`event_ts_sydney`) for Sydney reporting, and assert `dt.protocol().min_reader_version == 1` and zero `timestamp_ntz` columns in tests.
+  - **Per-Batch Reconciliation**: Enforce `bronze_batch_rows == rows_offered_to_merge + rows_quarantined` per `_batch_id` plus `distinct_accepted_keys == silver_rows` (accommodating legitimate cross-batch key re-deliveries such as Open-Meteo `past_days=2`).
+  - **Non-Deprecated APIs & File Hygiene**: Use `con.execute(...).to_arrow_table()` (DuckDB) and `DeltaTable.to_pyarrow_table(engine="datafusion")` (`deltalake >= 1.7`), backed by `tests/test_transform_smoke.py`. Run periodic `optimize.compact()` + `vacuum()` to stay below Direct Lake's 1,000-file guardrail.
 - **Notebook Portability**: Keep all SQL models in `transform/` and orchestration/contracts in `src/` so `fabric/workspace/*.Notebook/` wrappers remain thin and Git-diffable.
 
 ---
@@ -51,7 +54,7 @@ description: Project-specific Microsoft Fabric (Pure Python Notebook / Delta Lak
 - **Conformed Dimensions**:
   - `dim_date`: Must include **Australian Financial Year** (`FY` July–June, e.g., `FY2026`), NSW Public Holiday flag, and Southern Hemisphere seasons.
   - `dim_time_hour`: Must classify Sydney commute bands (`AM_PEAK` 07:00–09:30, `PM_PEAK` 16:30–19:00, `OFF_PEAK`) based on `Australia/Sydney` local time.
-  - `dim_station_scd2`: Track changes in `stop_name`, `route_line`, `corridor_code`, `lat`, `lon` via SCD Type 2.
+  - `dim_station_scd2`: Track changes in `stop_name`, `route_line`, `corridor_code`, `lat`, `lon` via a deterministic window-function `dbt` model (`LAG` / `LEAD` over `snapshot_ts_utc`, `TIMESTAMPTZ` validity columns; no `dbt snapshot`).
 - **TMDL & DAX Discipline**:
   - Store Power BI semantic model and report definitions under `fabric/workspace/` in clean PBIP / TMDL / PBIR format for Git diff readability and AI-assisted review.
   - Use explicit DAX measures (never implicit aggregations); format percentages and delay minutes consistently; document formulas in `docs/DATA_DICTIONARY.md`.
@@ -59,5 +62,5 @@ description: Project-specific Microsoft Fabric (Pure Python Notebook / Delta Lak
 ---
 
 ## 4. Fabric & Power BI Lessons Learned (Auto-Evolving Section)
-*(Append Fabric/PySpark/TMDL-specific guardrails here after each phase based on `docs/LESSONS_LEARNED.md`.)*
+*(Append Fabric/dbt-duckdb/Delta/TMDL-specific guardrails here after each phase based on `docs/LESSONS_LEARNED.md`.)*
 - `[Baseline]` Always cast TfNSW Protobuf epoch timestamps (`int64`) explicitly to UTC `TIMESTAMPTZ` before deriving `Australia/Sydney` local columns, and cast SQL numeric literals explicitly to `DOUBLE` when aligning with Parquet `float64` schemas.

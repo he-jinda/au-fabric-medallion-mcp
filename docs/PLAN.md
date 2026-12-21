@@ -57,7 +57,7 @@ au-fabric-medallion-mcp/
 │   ├── PLAN.md                       # This frozen v1 blueprint
 │   ├── DEVLOG.md                     # English STAR-method interview engineering log
 │   ├── DATA_DICTIONARY.md            # Gold schema, grain, relationships & DAX formulas
-│   ├── BENCHMARK.md                  # Gemini 4 vs. Claude Opus 5.5 A/B scorecard
+│   ├── BENCHMARK.md                  # Gemini vs. Claude A/B scorecard
 │   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
 ├── fabric/
@@ -84,21 +84,23 @@ au-fabric-medallion-mcp/
 │   │   └── tfnsw_static_stops_extractor.py
 │   ├── quality/
 │   │   └── contracts.py              # Validation rules, bounds, merge keys & anomaly injector
-│   └── transform/                    # Thin dbt + deltalake ACID MERGE orchestration
+│   └── transform/
+│       └── silver_delta_writer.py    # Thin dbt + deltalake ACID writer orchestration
 ├── transform/                        # dbt-duckdb SQL-first Medallion project (see ADR-003)
 │   ├── dbt_project.yml
-│   ├── models/{staging,silver,gold}/
-│   ├── snapshots/                    # dim_station_scd2 (SCD Type 2)
-│   └── tests/                        # Singular Bronze == Silver + Quarantine reconciliation tests
+│   ├── profiles.yml                  # Local & Fabric targets pinned to TimeZone: UTC
+│   ├── models/{staging,silver,gold}/ # Includes window-function dim_station_scd2.sql
+│   └── tests/                        # Singular per-batch Bronze == Silver + Quarantine tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
-├── tests/test_pipeline.py
+├── tests/                            # test_pipeline.py (ingestion) & test_transform_smoke.py
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
 ├── LICENSE                           # MIT (code only; third-party data licences are in README.md)
 ├── README.md
 ├── requirements.txt                  # Lean ingestion-only dependencies (scheduled_ingest.yml)
-└── requirements-dev.txt              # dbt-duckdb, deltalake, ruff for Phase 2-4 & CI
+├── requirements-dev.txt              # dbt-duckdb, deltalake, ruff for Phase 2-4 & CI
+└── constraints-dev.txt               # Pinned verified Python 3.12 package set for CI & benchmark arms
 ```
 
 ---
@@ -125,7 +127,7 @@ au-fabric-medallion-mcp/
 - **Conformed Dimensions**:
   - `dim_date`: Calendar dimension with Australian Financial Year (July–June), NSW Public Holiday flag, and Southern Hemisphere seasons.
   - `dim_time_hour`: Sydney Commute Bands (`AM_PEAK` 07:00–09:30, `PM_PEAK` 16:30–19:00, `OFF_PEAK`).
-  - `dim_station_scd2`: `station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`.
+  - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
 - **Fact Tables**:
   - `fact_weather_hourly` (grain: corridor × hour)
   - `fact_train_delays` (grain: trip × stop × snapshot, with `is_delayed_gt_5min` flag)
@@ -141,7 +143,7 @@ au-fabric-medallion-mcp/
   - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 30-day data accumulation starts in the background.
 - **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
   - Finalise `ADR-003` (`dbt-duckdb` + `deltalake`), build `src/quality/contracts.py`, and implement Bronze → Silver/Quarantine → Gold/SCD2 (`dbt` SQL + `deltalake` ACID `MERGE`) + frozen `pytest`/`dbt test` acceptance suite.
-  - Run **Gemini 4 Neon (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta `MERGE`, and record results in `docs/BENCHMARK.md`.
+  - Run **Gemini (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta writes, and record results in `docs/BENCHMARK.md`.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
   - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
   - Configure `ci_tests.yml` (`pytest`, `ruff`, `dbt build`/`test`) and validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.

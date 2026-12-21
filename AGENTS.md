@@ -28,8 +28,8 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Phase 0**: Architecture blueprint (`docs/PLAN.md`), AI governance (`AGENTS.md`, `skills/`), and A/B benchmark rubric (`docs/BENCHMARK.md`).
   - [x] **Phase 1 – 1.7**: Dual Bronze ingestion (Open-Meteo + TfNSW Trains/Hazards/Static GTFS), isolated `data-snapshots` branch with `.gz` replay archives & JSON run manifests, oversampled 59-slot cron with 20-min manifest-driven fail-open cadence gate, daily freshness/completeness health check, MIT `LICENSE` + `README.md`, `ADR-001` & `ADR-002`, and `27/27` `pytest` passing.
 - **Next Up (Phase 2 – 4)**:
-  - [ ] Cross-model review (`R2`) & acceptance of `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL; Windows Python 3.12 smoke test passed).
-  - [ ] Build `src/quality/contracts.py`, frozen acceptance tests, Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via `dbt snapshot`).
+  - [ ] Cross-model review (`R2` / `R2b`) & acceptance of `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL; Windows Python 3.12 smoke test passed).
+  - [ ] Build `src/quality/contracts.py`, frozen acceptance tests, Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
   - [ ] Build strictly read-only `FastMCP` QA server, CI (`pytest` + `ruff` + `dbt test`), Fabric validation, and Power BI PBIP/TMDL interactive report.
 
 ---

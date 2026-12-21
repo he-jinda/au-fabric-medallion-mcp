@@ -1,13 +1,14 @@
-# AI Engineering A/B Benchmark: Gemini 4 Neon vs. Claude
+# AI Engineering A/B Benchmark: Gemini vs. Claude
 
 ## 1. Benchmark Objective
 Evaluate two frontier AI coding agents head-to-head on a realistic, production-grade **Analytics & Data Engineering** task under identical constraints, skills, contracts, and frozen acceptance tests.
 
 - **Target Deliverable**: Silver cleansing, multi-source Quarantine routing (`silver_quarantine`), `audit_pipeline_runs` logging, and idempotent Delta Lake `MERGE` upsert implemented with **`dbt-duckdb` + `deltalake`** (`transform/models/silver/` + `src/transform/silver_delta_writer.py`, per `ADR-003`).
 - **Controlled Variables**:
-  - Identical starting commit on `main` (with frozen `src/quality/contracts.py` and black-box acceptance tests).
+  - Identical starting commit on `main` (with frozen `src/quality/contracts.py`, pinned `constraints-dev.txt`, and black-box acceptance tests).
   - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `docs/ADR/ADR-001..003`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`).
   - Identical prompt and identical frozen `pytest` + `dbt test` acceptance suite (using a pinned `< 500 KB` fixture from `data-snapshots` including pre- and post-2026-12-19 hazards schemas).
+  - *Fairness disclosure*: `ADR-003` and `tests/test_transform_smoke.py` were authored by Gemini and cross-model reviewed by Claude (R2 / R2b) prior to opening the benchmark arms; both arms start from the same reviewed contract and pinned dependencies.
 - **Git Branches**:
   - `feat/impl-gemini` (Google Antigravity — exact model ID recorded upon run)
   - `feat/impl-claude` (Claude Code — exact model ID recorded upon run)
@@ -42,6 +43,6 @@ Evaluate two frontier AI coding agents head-to-head on a realistic, production-g
 
 ## 4. Key Takeaways & Winning Implementation Decision *(Populate in Phase 2)*
 - **Selected Implementation for `main`**: _TBD_
-- **Strengths Observed (Gemini 4)**: _TBD_
-- **Strengths Observed (Claude Opus 5.5)**: _TBD_
+- **Strengths Observed (Gemini)**: _TBD_
+- **Strengths Observed (Claude)**: _TBD_
 - **Actionable Rule Upgrades Fed Back to `SKILL.md`**: _TBD_
