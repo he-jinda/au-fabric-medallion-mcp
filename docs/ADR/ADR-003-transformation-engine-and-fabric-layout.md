@@ -1,6 +1,6 @@
 # ADR-003: Transformation Engine (`dbt-duckdb` + `deltalake`) & Microsoft Fabric / Power BI Repository Layout
 
-- **Status**: Proposed — *live Windows Python 3.12 smoke test PASSED, R2 cross-model review fixes applied (§5); pending R2b re-check (`AGENTS.md` §5) before marking `Accepted`.*
+- **Status**: Accepted — *2026-12-21 by the Project Lead, after cross-model review rounds R2, R2b and R2c (`AGENTS.md` §5) and a passing committed smoke suite (§5). Microsoft Fabric / Power BI validation is deferred to Phase 3–4.*
 - **Date**: 2026-12-21
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`) — engine pivot confirmed on 2026-12-21 (supersedes unmerged PySpark v1 draft on `docs/t7-adr-003-engine-layout` @ `5b54244`)
 - **Related Docs**: `docs/PLAN.md`, `docs/BENCHMARK.md`, `docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md`, `skills/fabric-adapter/SKILL.md`
@@ -137,7 +137,7 @@ Executed in an isolated virtual environment (`Python 3.12.4`, Windows 11) and in
   - Real Open-Meteo `MERGE` twice (`105,696` distinct keys from `105,888` Bronze rows): Run 1 `362 ms` (`inserted=105,696`), Run 2 `107 ms` (`inserted=0, updated=105,696`), `0` duplicates, protocol reader `1` / writer `2`.
   - Window-function SCD2 across all 3 real static-stops captures (`3,639` rows): `1,213` rows, `1,213` current, byte-identical on rebuild, `TIMESTAMP WITH TIME ZONE` validity columns.
 - **Not yet verified (deferred to Phase 3–4)**: Live Microsoft Fabric Pure Python Notebook execution, actual CU consumption vs. Spark, Fabric pre-installed `duckdb`/`deltalake` versions, Power BI Direct Lake reading a `delta-rs`-written OneLake Delta table, and `fabric-cicd` Direct Lake TMDL parameterisation.
-- **Still pending before `Accepted`**: Cross-model re-check (`R2b`, `AGENTS.md` §5) of the R2 fix commit by Claude Fable 5.2.
+- **Cross-model review gate (`AGENTS.md` §5) — closed 2026-12-21**: authored by Gemini; reviewed by Claude against real `data-snapshots` data in three rounds — R2 (`3` Must fix, `6` Should fix), R2b re-check of the fix commit (`0` Must fix, `3` Should fix) and R2c re-check (`0` / `0`). Every finding was fixed on the branch before acceptance.
 
 ---
 
