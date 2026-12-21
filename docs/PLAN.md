@@ -8,8 +8,8 @@ Core engineering pillars:
 1. **Batch + Snapshot Dual Ingestion**: Open-Meteo (3-year historical backfill + daily incremental `past_days=2`) paired with TfNSW GTFS-R v2 Protobuf, Live Traffic GeoJSON (60-day continuous daytime automated capture via GitHub Actions into an isolated `data-snapshots` branch with `.gz` raw replay payloads & run manifests), and weekly Sydney Trains Static GTFS stops.
 2. **Medallion + Real-World Quarantine Governance**: Strict Bronze → Silver → Gold separation with `silver_quarantine` handling both synthetic weather anomalies (`--inject-anomalies`) and real-world dirty GTFS-R feeds.
 3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), and `dim_station_scd2`.
-4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via DuckDB/PySpark + `pytest` before Microsoft Fabric deployment; modular extractors, contracts, and templates designed for cross-project reuse.
-5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `fabric-adapter` 20%), `docs/LESSONS_LEARNED.md` feedback loop, and objective **Gemini 4 vs. Claude Opus 5.5 Benchmark (`docs/BENCHMARK.md`)**.
+4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via `dbt-duckdb` + `deltalake` + `pytest` on Python 3.12 before Microsoft Fabric Pure Python Notebook validation (see `ADR-003`); modular extractors, SQL models, and contracts designed for cross-project reuse.
+5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `fabric-adapter` 20%), Cross-Model Review Gate, AI-reviewable PBIP/TMDL Power BI semantic model, and objective **Gemini vs. Claude Benchmark (`docs/BENCHMARK.md`)**.
 
 ---
 
@@ -61,15 +61,15 @@ au-fabric-medallion-mcp/
 │   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
 ├── fabric/
-│   ├── notebooks/
-│   │   ├── 01_bronze_ingest.py
-│   │   ├── 02_silver_cleanse_quarantine.py
-│   │   └── 03_gold_star_schema_scd2.py
-│   └── sql/
-│       └── qa_reconciliation.sql
-├── powerbi/semantic_model/           # TMDL tables, relationships & DAX measures
+│   └── workspace/                    # Single Git-integrated Fabric workspace folder (see ADR-003)
+│       ├── 01_bronze_to_gold_dbt.Notebook/
+│       │   ├── .platform
+│       │   └── notebook-content.py   # Thin Fabric Pure Python Notebook wrapper
+│       ├── SydneyTransportWeather.pbip
+│       ├── SydneyTransportWeather.SemanticModel/  # TMDL tables, relationships & DAX measures
+│       └── SydneyTransportWeather.Report/         # PBIR report pages
 ├── mcp_server/
-│   ├── server.py                     # Read-only FastMCP QA & reconciliation server
+│   ├── server.py                     # Read-only FastMCP + DuckDB QA server
 │   └── requirements.txt
 ├── skills/
 │   ├── core-data-qa/SKILL.md         # 80% platform-agnostic data engineering SOP
@@ -77,13 +77,19 @@ au-fabric-medallion-mcp/
 ├── src/                              # Reusable Python engineering toolkit
 │   ├── ingestion/
 │   │   ├── base_extractor.py
-│   │   ├── cadence.py                # Manifest-driven capture cadence gate (30-min trains, hourly hazards)
+│   │   ├── cadence.py                # Manifest-driven capture cadence gate (20-min trains, hourly hazards)
 │   │   ├── open_meteo_extractor.py
 │   │   ├── tfnsw_trains_extractor.py
 │   │   ├── tfnsw_hazards_extractor.py
 │   │   └── tfnsw_static_stops_extractor.py
-│   └── quality/
-│       └── contracts.py              # Validation rules + synthetic anomaly injector
+│   ├── quality/
+│   │   └── contracts.py              # Validation rules, bounds, merge keys & anomaly injector
+│   └── transform/                    # Thin dbt + deltalake ACID MERGE orchestration
+├── transform/                        # dbt-duckdb SQL-first Medallion project (see ADR-003)
+│   ├── dbt_project.yml
+│   ├── models/{staging,silver,gold}/
+│   ├── snapshots/                    # dim_station_scd2 (SCD Type 2)
+│   └── tests/                        # Singular Bronze == Silver + Quarantine reconciliation tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
 ├── tests/test_pipeline.py
 ├── .env.example
@@ -91,7 +97,8 @@ au-fabric-medallion-mcp/
 ├── AGENTS.md
 ├── LICENSE                           # MIT (code only; third-party data licences are in README.md)
 ├── README.md
-└── requirements.txt
+├── requirements.txt                  # Lean ingestion-only dependencies (scheduled_ingest.yml)
+└── requirements-dev.txt              # dbt-duckdb, deltalake, ruff for Phase 2-4 & CI
 ```
 
 ---
@@ -133,11 +140,11 @@ au-fabric-medallion-mcp/
   - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf + Hazards GeoJSON) extractors.
   - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 30-day data accumulation starts in the background.
 - **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
-  - Build Bronze → Silver/Quarantine → Gold/SCD2 PySpark/DuckDB logic + comprehensive `pytest` suite.
-  - Run **Gemini 4 (`feat/impl-gemini`) vs. Claude Opus 5.5 (`feat/impl-claude`)** A/B Benchmark on `02_silver_cleanse_quarantine.py` and record results in `docs/BENCHMARK.md`.
+  - Finalise `ADR-003` (`dbt-duckdb` + `deltalake`), build `src/quality/contracts.py`, and implement Bronze → Silver/Quarantine → Gold/SCD2 (`dbt` SQL + `deltalake` ACID `MERGE`) + frozen `pytest`/`dbt test` acceptance suite.
+  - Run **Gemini 4 Neon (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta `MERGE`, and record results in `docs/BENCHMARK.md`.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
-  - Implement read-only `FastMCP` server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
-  - Configure `ci_tests.yml`, validate notebooks on Microsoft Fabric, and document FinOps & UTC decisions in `docs/ADR/`.
-- **Phase 4 (Power BI TMDL, Data Dictionary & Portfolio Polish)**:
-  - Build Power BI TMDL semantic model + DAX measures (`Avg Delay Rainy vs Dry`, `On-Time % by Line`).
-  - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence into `docs/assets/`, finalise `README.md`, and extract reusable modules into `templates/`.
+  - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
+  - Configure `ci_tests.yml` (`pytest`, `ruff`, `dbt build`/`test`) and validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
+- **Phase 4 (Power BI PBIP/TMDL, Data Dictionary & Portfolio Polish)**:
+  - Build Power BI PBIP/TMDL semantic model + explicit DAX measures (`Avg Delay Rainy vs Dry`, `On-Time % by Line`) + interactive report under `fabric/workspace/`.
+  - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.

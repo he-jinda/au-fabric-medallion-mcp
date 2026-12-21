@@ -1,16 +1,16 @@
-# AI Engineering A/B Benchmark: Gemini 4 vs. Claude Opus 5.5
+# AI Engineering A/B Benchmark: Gemini 4 Neon vs. Claude
 
 ## 1. Benchmark Objective
-Evaluate two frontier AI coding agents head-to-head on a realistic, production-grade **Data Engineering** task under identical constraints, skills, and unit tests.
+Evaluate two frontier AI coding agents head-to-head on a realistic, production-grade **Analytics & Data Engineering** task under identical constraints, skills, contracts, and frozen acceptance tests.
 
-- **Target Deliverable**: `fabric/notebooks/02_silver_cleanse_quarantine.py` (Bronze → Silver idempotent `MERGE` + multi-source `silver_quarantine` routing + `audit_pipeline_runs` logging).
+- **Target Deliverable**: Silver cleansing, multi-source Quarantine routing (`silver_quarantine`), `audit_pipeline_runs` logging, and idempotent Delta Lake `MERGE` upsert implemented with **`dbt-duckdb` + `deltalake`** (`transform/models/silver/` + `src/transform/silver_delta_writer.py`, per `ADR-003`).
 - **Controlled Variables**:
-  - Identical starting commit on `main` (end of Phase 1).
-  - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`).
-  - Identical prompt and identical `pytest` acceptance suite (`tests/test_pipeline.py`).
+  - Identical starting commit on `main` (with frozen `src/quality/contracts.py` and black-box acceptance tests).
+  - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `docs/ADR/ADR-001..003`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`).
+  - Identical prompt and identical frozen `pytest` + `dbt test` acceptance suite (using a pinned `< 500 KB` fixture from `data-snapshots` including pre- and post-2026-12-19 hazards schemas).
 - **Git Branches**:
-  - `feat/impl-gemini` (Google Antigravity / Gemini 4)
-  - `feat/impl-claude` (Claude Code / Claude Opus 5.5)
+  - `feat/impl-gemini` (Google Antigravity — exact model ID recorded upon run)
+  - `feat/impl-claude` (Claude Code — exact model ID recorded upon run)
 
 ---
 
@@ -28,7 +28,7 @@ Evaluate two frontier AI coding agents head-to-head on a realistic, production-g
 
 ## 3. Results Scorecard *(Populate in Phase 2)*
 
-| Metric | Gemini 4 (`feat/impl-gemini`) | Claude Opus 5.5 (`feat/impl-claude`) | Notes |
+| Metric | Gemini (`feat/impl-gemini`) | Claude (`feat/impl-claude`) | Notes |
 | :--- | :---: | :---: | :--- |
 | **First-Pass `pytest` Pass Rate** | _TBD_ | _TBD_ | |
 | **Iterations to 100% Green** | _TBD_ | _TBD_ | |

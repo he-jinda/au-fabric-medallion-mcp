@@ -1,0 +1,10 @@
+# Local transformation, Delta Lake MERGE, linting, and CI dependencies (Python 3.12).
+# Kept separate from requirements.txt so scheduled_ingest.yml stays lean.
+-r requirements.txt
+
+# SQL-first Medallion transformations & ACID Delta Lake MERGE (see ADR-003)
+dbt-duckdb>=1.12.0,<2.0.0
+deltalake>=1.7.0,<2.0.0
+
+# Linting & formatting
+ruff>=0.17.0,<1.0.0
