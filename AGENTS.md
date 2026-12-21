@@ -104,6 +104,6 @@ python mcp_server/server.py
 
 ## 7. Session Handoff (Pointer — Refreshed With `docs/HANDOVER.md` — Max 10 Lines)
 - **Full state and instructions**: `docs/HANDOVER.md` — read it in full and follow its §1. Step-by-step records: `docs/worklog/`.
-- **Last updated**: 2026-12-21 11:10 AEDT — Claude Code, Claude Fable 5.2 (`claude-fable-5-2`), on `main`.
-- **Headline**: T2, T3, T6 and the handover protocol are merged into `main`. T1 and T7 step 1 are pushed and not merged: both wait for a cross-model review, and the `ADR-003` smoke test has never been run. Every execution item is blocked on those two gates.
-- **If you are a different model from Claude Fable 5.2**: start with the review queue (`docs/HANDOVER.md` §4). **Otherwise**: the execution queue (§6). Decisions waiting on the project lead are in §7 there.
+- **Last updated**: 2026-12-21 11:25 AEDT — Google Antigravity, Gemini 4 Neon (High), on `main`.
+- **Headline**: R1 cross-model review of T1 (`feat/t1-trains-cadence-gate` @ `25fa3dd`) is complete (**0 Must fix, 4 Should fix, 5 Note**; review record committed to `main`). T1 awaits lead decision on SF-1..SF-4 and merge; R2 (`ADR-003`) and its smoke test remain open.
+- **If you are a different model from Claude Fable 5.2**: R2 (`docs/HANDOVER.md` §4) is still open. **Otherwise**: wait on lead decisions (§7 D1/D3/D4) or apply approved T1 fixes.

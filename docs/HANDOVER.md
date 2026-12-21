@@ -2,8 +2,8 @@
 
 > **Every AI agent reads this file in full at the start of every session** (`AGENTS.md` §2), then follows §1. It is overwritten in place whenever a part of work ends (`AGENTS.md` §5.7), so it always describes *now*. The step-by-step history behind each line is in [`docs/worklog/`](worklog/README.md).
 
-- **Last updated**: 2026-12-21 11:10 AEDT (2026-12-21 00:10 UTC)
-- **Updated by**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
+- **Last updated**: 2026-12-21 11:25 AEDT (2026-12-21 00:25 UTC)
+- **Updated by**: Google Antigravity — Gemini 4 Neon (High)
 - **Project lead**: the repository owner. The lead approves every push, merge and decision. Agents propose; the lead decides.
 - **Where this file lives**: on `main`, and it is maintained there (`AGENTS.md` §5.7). Task branches cut before `6646d4c` do not contain it — read it from `origin/main`.
 
@@ -96,10 +96,10 @@ How to review, for every item:
 - Do not push to the author's branch. Fixes are made by whoever the lead assigns.
 - Findings the author missed are logged in `docs/LESSONS_LEARNED.md` by the agent that fixes them (`AGENTS.md` §5.6).
 
-**R1 — T1, `feat/t1-trains-cadence-gate` @ `25fa3dd`** → [record](worklog/2026-12-21-T1-trains-cadence-gate.md)
-Focus: can any failure path make a run capture nothing when it should (fail-closed)? Is `RECONCILE_CRON` byte-identical to the last cron entry? Is the 25-minute interval safe given the ~40-second offset and the 26.6-minute shortest real gap? Do the `ADR-002` amendments match the code and the measured numbers? The workflow has never run on GitHub Actions — read it as untested YAML.
+**R1 — T1, `feat/t1-trains-cadence-gate` @ `25fa3dd`** → [record](worklog/2026-12-21-T1-trains-cadence-gate.md) | **Reviewed (2026-12-21) by Google Antigravity — Gemini 4 Neon (High)** → [review](worklog/2026-12-21-T1-review-gemini-4-neon.md)
+Verdict: **0 Must fix, 4 Should fix, 5 Note** (safe to merge if lead accepts deferring minor fixes, or apply Should-fix polish on the branch first — see §7 D3/D4). No fail-closed path found; `pytest` 25/25 passed on exported branch; `python -S` confirmed stdlib-only `cadence.py`; `git merge-tree` clean against `main` @ `f1f39f8`; live `origin/data-snapshots` @ `324e8e5` confirmed ongoing ~55-min median delivery gap. Key `Should fix` items: (SF-1) silent fail-open storm has no warning in `scheduled_ingest.yml` and no upper-bound completeness alert in `snapshot_healthcheck.yml`; (SF-2) `25` min leaves ~8 s cold-cache margin on the 26.64-min shortest real gap — recommend `22` min; (SF-3) `ADR-002` §2.6 AEST evening text contradicts `7,37 8-11 * * *`; (SF-4) `LL-011` still calls `LL-010` "pending" after T6 merged. Note: local `bash` dry-run and PyYAML parse could not run in reviewer's Windows sandbox (documented in review §7).
 
-**R2 — `ADR-003`, `docs/t7-adr-003-engine-layout` @ `5b54244`** → [record](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md)
+**R2 — `ADR-003`, `docs/t7-adr-003-engine-layout` @ `5b54244`** → [record](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md) — **Open (awaiting cross-model review)**
 Focus: re-check the version facts against the live pages; run the smoke test if you have Python 3.13 + Java 21 (it has never been run); challenge whether Spark is the right engine for tens of megabytes; check the `fabric/workspace/` layout against the current Fabric Git-format documentation.
 
 ---
@@ -145,8 +145,8 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | :-- | :-- | :-- |
 | D1 | Choose the local Spark environment: Docker Desktop (Dev Container), WSL2, or GitHub Codespaces | Blocks E6 → E7 → E8, i.e. all of Phase 2. The workstation has Java 11, no Docker, no WSL. |
 | D2 | Approve or drop the `LL-011` guardrail (on the T1 branch) | If approved, it is merged into the existing "State-Driven Scheduling" rule, not added as a second rule. |
-| D3 | Arrange the cross-model reviews R1 and R2 | Blocks merging T1 and accepting `ADR-003`. |
-| D4 | Merge the two branches in §5 once their gates pass | `main` contains T2, T3, T6 and the handover protocol; T1 and T7 step 1 are still on their branches. |
+| D3 | Decide T1 R1 `Should fix` items (SF-1..SF-4) and arrange cross-model review R2 (`ADR-003`) | R1 is complete (0 Must fix, 4 Should fix — see [T1 review](worklog/2026-12-21-T1-review-gemini-4-neon.md)): decide whether to fix SF-1..SF-4 on `feat/t1-trains-cadence-gate` before merge (recommended) or merge as-is and fold into E1/E3. R2 still blocks accepting `ADR-003`. |
+| D4 | Merge `feat/t1-trains-cadence-gate` (unblocked once D3 is decided) and `docs/t7-adr-003-engine-layout` (after R2 + smoke test) | `main` contains T2, T3, T6 and the handover protocol; T1 has passed R1 review and awaits lead decision/merge; T7 step 1 awaits R2 + smoke test. |
 
 ---
 
@@ -154,7 +154,7 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 
 - T1's workflow has never run on GitHub Actions; that denser cron yields more delivered runs is a hypothesis.
 - `ADR-003`: nothing executed — no install, no smoke test, no Dev Container.
-- `GEMINI.md` import (`@./AGENTS.md`) not tested in Gemini CLI / Antigravity. The first Gemini-based session should confirm `AGENTS.md` was loaded and record it.
+- `GEMINI.md` import checked in Antigravity (2026-12-21): `AGENTS.md` is loaded directly into rules and `GEMINI.md` resolves `@./AGENTS.md` / `@./docs/HANDOVER.md` paths, though `docs/HANDOVER.md` is not auto-inlined and must still be read explicitly via `read_file` (as `AGENTS.md` §2 directs). Gemini CLI not tested yet.
 - TfNSW Acceptable Use Policy and Privacy Policy not read (licence page and Terms were).
 - The two scheduled `snapshot_healthcheck.yml` runs were not inspected; a completeness warning is expected at 67% < 70%.
 - `AGENTS.md` §3 and `skills/fabric-adapter/SKILL.md` still use `fabric/notebooks/` paths (superseded by `ADR-003` once accepted).
@@ -175,5 +175,6 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | 2026-12-21 | [Handover protocol](worklog/2026-12-21-handover-protocol.md) | Claude Fable 5.2 |
 | 2026-12-21 | [Merge of T3 and the handover protocol into `main`](worklog/2026-12-21-merge-T3-handover-into-main.md) | Claude Fable 5.2 |
 | 2026-12-21 | [Merge of T2 and T6 into `main`](worklog/2026-12-21-merge-T2-T6-into-main.md) | Claude Fable 5.2 |
+| 2026-12-21 | [T1 — cross-model review (Gemini 4 Neon)](worklog/2026-12-21-T1-review-gemini-4-neon.md) | Gemini 4 Neon (High) |
 
 Earlier phases (0, 1, 1.5, 1.6) predate this protocol; their history is in `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md` and the ADRs.
