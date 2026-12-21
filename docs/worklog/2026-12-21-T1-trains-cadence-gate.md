@@ -3,8 +3,8 @@
 - **Date**: 2026-12-21 (AEDT)
 - **Author**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Task source**: `docs/proposals/2026-12-21-handoff-to-code.md` task T1. The project lead chose **Option A** (oversample cron + gate trains on stored state). The handoff file itself is committed on the T1 branch.
-- **Branch / base / commit**: `feat/t1-trains-cadence-gate` from `main` @ `d06af87`; one commit `25fa3dd`
-- **Status**: Pushed to `origin`. **Not merged.** Requires a cross-model review (`AGENTS.md` §5.6) before merge. The workflow has never run on GitHub Actions in this form (scheduled runs use the file on `main`).
+- **Branch / base / commit**: `feat/t1-trains-cadence-gate` from `main` @ `d06af87`; commit `25fa3dd` (this record). A later commit `e24db44` applies the review findings — see `2026-12-21-T1-review-fixes.md`.
+- **Status**: Pushed to `origin`. **Not merged.** Reviewed by Gemini 4 Neon (`2026-12-21-T1-review-gemini-4-neon.md`: 0 Must fix, 4 Should fix). **This record describes `25fa3dd`; where it says 25 minutes, the branch now uses 20**, and the silent fail-open it describes now raises warnings. The workflow has never run on GitHub Actions in this form (scheduled runs use the file on `main`).
 
 ## 1. Goal and scope
 Restore a ~30-minute capture cadence for Sydney Trains GTFS-R without a new secret or third-party scheduler, without changing any extractor during the 60-day capture window, and without growing Git storage through surplus runs.

@@ -2,8 +2,8 @@
 
 > **Every AI agent reads this file in full at the start of every session** (`AGENTS.md` §2), then follows §1. It is overwritten in place whenever a part of work ends (`AGENTS.md` §5.7), so it always describes *now*. The step-by-step history behind each line is in [`docs/worklog/`](worklog/README.md).
 
-- **Last updated**: 2026-12-21 11:25 AEDT (2026-12-21 00:25 UTC)
-- **Updated by**: Google Antigravity — Gemini 4 Neon (High)
+- **Last updated**: 2026-12-21 11:55 AEDT (2026-12-21 00:55 UTC)
+- **Updated by**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Project lead**: the repository owner. The lead approves every push, merge and decision. Agents propose; the lead decides.
 - **Where this file lives**: on `main`, and it is maintained there (`AGENTS.md` §5.7). Task branches cut before `6646d4c` do not contain it — read it from `origin/main`.
 
@@ -69,16 +69,16 @@ From the lead's handoff of 2026-12-21 (`docs/proposals/2026-12-21-handoff-to-cod
 
 | Task | Branch | Tip | Changes | Gate before merge | Record |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| T1 — trains cadence gate | `feat/t1-trains-cadence-gate` | `25fa3dd` | 9 files, +461 / −68 (workflow, tests, ADR-002, docs) | Cross-model review | [T1](worklog/2026-12-21-T1-trains-cadence-gate.md) |
+| T1 — trains cadence gate | `feat/t1-trains-cadence-gate` | `e24db44` (= `25fa3dd` + review fixes) | `25fa3dd`: 9 files, +461 / −68; `e24db44`: 7 files, +200 / −38 (both workflows, tests, ADR-002, docs) | Review R1 done on `25fa3dd`; **re-check R1b of the fix commit** | [T1](worklog/2026-12-21-T1-trains-cadence-gate.md), [review](worklog/2026-12-21-T1-review-gemini-4-neon.md), [fixes](worklog/2026-12-21-T1-review-fixes.md) |
 | T2 — licence, README | `docs/t2-license-readme` | `263cda2` | 3 files, +181 | **Merged into `main`** at `e6f243d` (2026-12-21) | [T2](worklog/2026-12-21-T2-license-readme-attribution.md), [merge](worklog/2026-12-21-merge-T2-T6-into-main.md) |
 | T3 — entry files, handoff, handover protocol | `docs/t3-entry-files-session-handoff` | `6646d4c` | 11 files, +834 / −5 | **Merged into `main`** (2026-12-21) | [T3](worklog/2026-12-21-T3-entry-files-session-handoff.md), [protocol](worklog/2026-12-21-handover-protocol.md), [merge](worklog/2026-12-21-merge-T3-handover-into-main.md) |
 | T6 — apply `LL-009` / `LL-010` | `docs/t6-apply-ll009-ll010-guardrails` | `78d887c` | 2 files, +14 / −3 | **Merged into `main`** at `a52fb99` (2026-12-21) | [T6](worklog/2026-12-21-T6-apply-ll009-ll010-guardrails.md), [merge](worklog/2026-12-21-merge-T2-T6-into-main.md) |
 | T7 step 1 — `ADR-003` | `docs/t7-adr-003-engine-layout` | `5b54244` | 4 files, +191 / −7 | Smoke test + cross-model review | [T7 step 1](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md) |
 | T2 — snapshot README | `data-snapshots` | `aba5351` (README only) | live | — | [T2](worklog/2026-12-21-T2-license-readme-attribution.md) |
 
-- `data-snapshots` tip when this was written: `324e8e5` (automated capture 2026-12-20T23:43:45Z, 6 files), directly on top of `aba5351` — the hourly capture is healthy after the README push.
-- Tests: `pytest tests/test_pipeline.py` → 20 passed on `main` @ `a52fb99`; 25 passed on the T1 branch; 20 passed on the T7 branch.
-- Merge simulation (`git merge-tree --write-tree`): T1 and T7 each merge cleanly into `main` @ `a52fb99`, and T1 followed by T7 is also clean.
+- `data-snapshots` tip when this was written: `324e8e5` (automated capture 2026-12-20T23:43:45Z, 6 files), directly on top of `aba5351`. **No newer capture had landed by 00:54 UTC (70 minutes)**; the longest gap seen so far is 75 minutes, so this is at the edge of normal — the next agent should confirm that captures have resumed (§8).
+- Tests: `pytest tests/test_pipeline.py` → 20 passed on `main`; **27 passed** on the T1 branch @ `e24db44`; 20 passed on the T7 branch.
+- Merge simulation (`git merge-tree --write-tree`): T1 @ `e24db44` and T7 each merge cleanly into `main` @ `f9580fd`.
 - T1 and T7 were cut from `d06af87`, so they do not contain `docs/HANDOVER.md`, `docs/worklog/`, `LICENSE` or `README.md`. That is expected; do not copy these files onto them.
 - The remote branches `docs/t2-license-readme`, `docs/t3-entry-files-session-handoff` and `docs/t6-apply-ll009-ll010-guardrails` still exist; all three are fully contained in `main` and can be deleted — that is the lead's call.
 - Local-only, not in git: `docs/LEARNING_GUIDE.md` (git-ignored; has a Phase 1.7 section, no Phase 1.6 section), `.env`.
@@ -87,7 +87,7 @@ From the lead's handoff of 2026-12-21 (`docs/proposals/2026-12-21-handoff-to-cod
 
 ## 4. Review queue (for a model other than the author)
 
-Author of both items: **Claude Fable 5.2**. A Claude Fable / Mythos 5.2 session does not satisfy the gate for them.
+Author of every open item: **Claude Fable 5.2**. A Claude Fable / Mythos 5.2 session does not satisfy the gate for them. Open now: **R1b** (small, blocks the T1 merge) and **R2**.
 
 How to review, for every item:
 - Read the linked work record first; its section 8 has the checklist and commands, and section 7 lists what the author did not verify — start there.
@@ -99,6 +99,9 @@ How to review, for every item:
 **R1 — T1, `feat/t1-trains-cadence-gate` @ `25fa3dd`** → [record](worklog/2026-12-21-T1-trains-cadence-gate.md) | **Reviewed (2026-12-21) by Google Antigravity — Gemini 4 Neon (High)** → [review](worklog/2026-12-21-T1-review-gemini-4-neon.md)
 Verdict: **0 Must fix, 4 Should fix, 5 Note** (safe to merge if lead accepts deferring minor fixes, or apply Should-fix polish on the branch first — see §7 D3/D4). No fail-closed path found; `pytest` 25/25 passed on exported branch; `python -S` confirmed stdlib-only `cadence.py`; `git merge-tree` clean against `main` @ `f1f39f8`; live `origin/data-snapshots` @ `324e8e5` confirmed ongoing ~55-min median delivery gap. Key `Should fix` items: (SF-1) silent fail-open storm has no warning in `scheduled_ingest.yml` and no upper-bound completeness alert in `snapshot_healthcheck.yml`; (SF-2) `25` min leaves ~8 s cold-cache margin on the 26.64-min shortest real gap — recommend `22` min; (SF-3) `ADR-002` §2.6 AEST evening text contradicts `7,37 8-11 * * *`; (SF-4) `LL-011` still calls `LL-010` "pending" after T6 merged. Note: local `bash` dry-run and PyYAML parse could not run in reviewer's Windows sandbox (documented in review §7).
 
+**R1b — re-check of the T1 fix commit, `25fa3dd..e24db44`** → [fixes record](worklog/2026-12-21-T1-review-fixes.md) — **Open**
+All four `Should fix` items and N-1, N-3, N-4 were applied by the author on the branch (the lead chose a 20-minute interval; the reviewer had proposed 22). The fixes change the reviewed workflow and have not been seen by a second model. Scope: only `git diff 25fa3dd e24db44`. Focus (section 8 of the fixes record): does each finding have a matching change and nothing else; can the new gate script fail closed (`gate_due`, the log redirect when `RUNNER_TEMP` is unusable); can the new warnings fire on a healthy run; are 20 minutes and the 150% health-check upper bound sound; do `ADR-002` §2.3 / §2.6 / §3 agree with the workflow. Report as a short review record; the original reviewer (Gemini 4 Neon) is the natural choice.
+
 **R2 — `ADR-003`, `docs/t7-adr-003-engine-layout` @ `5b54244`** → [record](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md) — **Open (awaiting cross-model review)**
 Focus: re-check the version facts against the live pages; run the smoke test if you have Python 3.13 + Java 21 (it has never been run); challenge whether Spark is the right engine for tens of megabytes; check the `fabric/workspace/` layout against the current Fabric Git-format documentation.
 
@@ -108,7 +111,7 @@ Focus: re-check the version facts against the live pages; run the smoke test if 
 
 Recommended order — all pairs merge cleanly, so the order is about dependencies, not conflicts:
 
-1. `feat/t1-trains-cadence-gate` — after review R1. **This changes production**: do the post-merge checks in §6 item E1 the same day.
+1. `feat/t1-trains-cadence-gate` @ `e24db44` — after the R1b re-check. **This changes production**: do the post-merge checks in §6 item E1 the same day.
 2. `docs/t7-adr-003-engine-layout` — after the smoke test and review R2.
 
 Done on 2026-12-21, at the lead's request: `docs/t3-entry-files-session-handoff` (fast-forward to `6646d4c`), `docs/t2-license-readme` (merge commit `e6f243d`), `docs/t6-apply-ll009-ll010-guardrails` (merge commit `a52fb99`).
@@ -121,11 +124,11 @@ There is no `gh` CLI on the lead's workstation; pull requests are opened on gith
 
 ## 6. Execution queue (take the first item whose preconditions are met)
 
-**Right now every item is blocked**: E1–E5 wait for T1 to be merged (which waits for review R1), and E6–E8 wait for the lead's choice of a Spark environment (§7 D1). The useful next action is a review (§4).
+**Right now every item is blocked**: E1–E5 wait for T1 to be merged (which waits for the R1b re-check in §4 and the lead's merge), and E6–E8 wait for the lead's choice of a Spark environment (§7 D1). The useful next action is a review (§4).
 
 | # | Task | Preconditions | Done when |
 | :-- | :-- | :-- | :-- |
-| E1 | **Post-merge check of T1** | T1 merged into `main` | Next 3–4 scheduled runs are green; at least one run ends with the "Nothing due" notice and no commit; 24 h of trains captures measured with the script in the T1 record §2. If below ~80% of 30/day → propose Option B (external scheduler) to the lead. Results in a work record; `ADR-002` §2.3 amendment wording updated. |
+| E1 | **Post-merge check of T1** | T1 merged into `main` | Next 3–4 scheduled runs are green; at least one run ends with the "Nothing due" notice and no commit; no run shows a `::warning::Cadence gate ...` annotation on a healthy day; the daily Open-Meteo capture and the Sunday static GTFS capture still land (they depend on the single `7 12 * * *` slot — review note N-2; repair a missed one with a manual dispatch); 24 h of trains captures measured with the script in the T1 record §2. If below ~80% of 30/day → propose Option B (external scheduler) to the lead. Results in a work record; `ADR-002` §2.3 amendment wording updated. |
 | E2 | **Refresh the capture table in `README.md`** | E1 measured (T2 is merged) | Table shows the re-measured figures; the "fix in review" note is gone. |
 | E3 | **Bring `AGENTS.md` §3 and `docs/DEVLOG.md` up to date** | T1 merged. Do not do this earlier: T1 rewrites the Phase 1.6 line in `AGENTS.md` §3, inserts the Phase 1.7 entry right after it and appends to the end of `docs/DEVLOG.md`, so editing those places on `main` first would create conflicts. (T2, T3, T6 are merged.) | §3 records T2 / T3 / T6 / T7 step 1 and ticks the Phase 1.6 follow-up "add `LICENSE` + data attribution + `README.md`"; `DEVLOG.md` has an entry for them. |
 | E4 | **T4 — doc hygiene and skill restructure** (handoff T4) | T1 merged (it edits the same files; T3 and T6 are merged) | `AGENTS.md` §4 links to the skill instead of repeating it; `skills/fabric-adapter` renamed to `skills/project-sydney-fabric` with all paths updated; `core-data-qa` free of project-specific paths; `CLAUDE.md` / `GEMINI.md` listed in the `docs/PLAN.md` tree. Keep `docs/HANDOVER.md` in the mandatory reading when §2 is rewritten. |
@@ -144,15 +147,17 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | # | Decision or action | Why it matters |
 | :-- | :-- | :-- |
 | D1 | Choose the local Spark environment: Docker Desktop (Dev Container), WSL2, or GitHub Codespaces | Blocks E6 → E7 → E8, i.e. all of Phase 2. The workstation has Java 11, no Docker, no WSL. |
-| D2 | Approve or drop the `LL-011` guardrail (on the T1 branch) | If approved, it is merged into the existing "State-Driven Scheduling" rule, not added as a second rule. |
-| D3 | Decide T1 R1 `Should fix` items (SF-1..SF-4) and arrange cross-model review R2 (`ADR-003`) | R1 is complete (0 Must fix, 4 Should fix — see [T1 review](worklog/2026-12-21-T1-review-gemini-4-neon.md)): decide whether to fix SF-1..SF-4 on `feat/t1-trains-cadence-gate` before merge (recommended) or merge as-is and fold into E1/E3. R2 still blocks accepting `ADR-003`. |
-| D4 | Merge `feat/t1-trains-cadence-gate` (unblocked once D3 is decided) and `docs/t7-adr-003-engine-layout` (after R2 + smoke test) | `main` contains T2, T3, T6 and the handover protocol; T1 has passed R1 review and awaits lead decision/merge; T7 step 1 awaits R2 + smoke test. |
+| D2 | Approve or drop the guardrail proposals in `LL-011`, `LL-012` and `LL-013` (on the T1 branch) | `LL-011` and `LL-012` would extend the existing "State-Driven Scheduling (Fail-Open)" rule; `LL-013` would extend "Evidence-Based Rule Acceptance". None is applied until approved. |
+| D3 | Arrange the R1b re-check of the T1 fix commit and the cross-model review R2 (`ADR-003`) | Decided on 2026-12-21: fix SF-1..SF-4 before merge, interval 20 minutes — done in `e24db44`. R1b blocks merging T1; R2 blocks accepting `ADR-003`. |
+| D4 | Merge `feat/t1-trains-cadence-gate` (after R1b) and `docs/t7-adr-003-engine-layout` (after R2 + smoke test) | `main` contains T2, T3, T6 and the handover protocol; T1 has passed R1 and has its fixes applied; T7 step 1 awaits R2 + smoke test. |
 
 ---
 
 ## 8. Open issues and things nobody has verified
 
-- T1's workflow has never run on GitHub Actions; that denser cron yields more delivered runs is a hypothesis.
+- T1's workflow has never run on GitHub Actions; that denser cron yields more delivered runs is a hypothesis. In the fix commit, `steps.gate.outcome == 'failure'` is written from GitHub's documentation, and the health check's new upper-bound branch was compiled but not executed.
+- `data-snapshots`: no automated capture between 2026-12-20T23:43:45Z and 00:54 UTC on 2026-12-21 (70 min; previous maximum 75). If the next fetch still shows `324e8e5`, look at the `scheduled_ingest.yml` runs on GitHub Actions before doing anything else.
+- Review note N-2 (not changed): Open-Meteo incremental and the Sunday static GTFS run depend on the single `7 12 * * *` cron slot, which has been delivered ~38–40 minutes late on both days so far. A dropped Sunday slot delays static GTFS by a week unless someone dispatches it manually.
 - `ADR-003`: nothing executed — no install, no smoke test, no Dev Container.
 - `GEMINI.md` import checked in Antigravity (2026-12-21): `AGENTS.md` is loaded directly into rules and `GEMINI.md` resolves `@./AGENTS.md` / `@./docs/HANDOVER.md` paths, though `docs/HANDOVER.md` is not auto-inlined and must still be read explicitly via `read_file` (as `AGENTS.md` §2 directs). Gemini CLI not tested yet.
 - TfNSW Acceptable Use Policy and Privacy Policy not read (licence page and Terms were).
@@ -176,5 +181,6 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | 2026-12-21 | [Merge of T3 and the handover protocol into `main`](worklog/2026-12-21-merge-T3-handover-into-main.md) | Claude Fable 5.2 |
 | 2026-12-21 | [Merge of T2 and T6 into `main`](worklog/2026-12-21-merge-T2-T6-into-main.md) | Claude Fable 5.2 |
 | 2026-12-21 | [T1 — cross-model review (Gemini 4 Neon)](worklog/2026-12-21-T1-review-gemini-4-neon.md) | Gemini 4 Neon (High) |
+| 2026-12-21 | [T1 — fixes after review R1](worklog/2026-12-21-T1-review-fixes.md) | Claude Fable 5.2 |
 
 Earlier phases (0, 1, 1.5, 1.6) predate this protocol; their history is in `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md` and the ADRs.
