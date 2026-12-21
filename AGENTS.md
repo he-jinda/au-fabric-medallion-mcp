@@ -47,6 +47,7 @@ All engineering guardrails are enforced from [`skills/core-data-qa/SKILL.md`](sk
 - **Cross-Model Review Gate**: Before any Phase closes or any ADR is marked `Accepted`, a **different AI model/platform** than the author reviews the diff/ADR against real `data-snapshots` data (`Must fix` / `Should fix` / `Note`). The human project lead approves every commit, push, merge, ADR acceptance, and `SKILL.md` upgrade.
 - **Lessons Become Tests & Skill Hygiene**: Every recurring lesson ships with a regression test; prune/merge duplicate rules when upgrading `skills/`.
 - **Public vs. Local-Only Records**: Keep public `main` curated for hiring managers (`README.md`, `docs/PLAN.md`, `docs/ADR/`, `docs/BENCHMARK.md`, `docs/DATA_DICTIONARY.md`). Maintain detailed step-by-step work records (`docs/worklog/`), live handover (`docs/HANDOVER.md`), consolidated preferences (`docs/LEAD_REQUIREMENTS.md`), detailed logs (`docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`), and Traditional Chinese study notes (`docs/LEARNING_GUIDE.md`) locally on disk (gitignored).
+- **After Every Part of Work (Local Records)**: Before reporting a part as done, write its work record, overwrite the live handover, and add a beginner-level section to the local study notes (`docs/LEARNING_GUIDE.md`): what was done, which option was chosen and why, and where the technique applies. The project lead's standing requirements in `docs/LEAD_REQUIREMENTS.md` take precedence when present.
 
 ---
 
