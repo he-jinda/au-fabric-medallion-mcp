@@ -32,9 +32,9 @@ Core engineering pillars:
   - **Sydney Trains Static GTFS Timetables (v1, ZIP/CSV)**: `https://api.transport.nsw.gov.au/v1/gtfs/schedule/sydneytrains` (refreshed weekly for stop/route lookup, `UNMATCHED_STOP_ID` validation, `dim_station_scd2`, and Haversine corridor mapping per `ADR-002`)
   - **Live Traffic Hazards (v1, GeoJSON)**: `https://api.transport.nsw.gov.au/v1/live/hazards/incident/open`
 - **60-Day Continuous Daytime Automated Capture Strategy (see `ADR-002` §2.3)**:
-  - GitHub Actions (`scheduled_ingest.yml`) runs **30x daily** (`06:37`, every 30 min `07:07–18:37`, hourly `19:07–22:07`, and daily reconciliation at `23:07` AEDT) so peak, midday off-peak (control group), and evening are all sampled. Sydney Trains GTFS-R is captured on every run; Live Traffic Hazards ~hourly via a manifest-driven cadence gate (`src/ingestion/cadence.py`); Open-Meteo `incremental` **1x daily**; Static GTFS **1x weekly** (Sunday).
+  - GitHub Actions (`scheduled_ingest.yml`) targets **30 Sydney Trains captures daily** (`06:37`, every 30 min `07:07–18:37`, at least hourly `19:07–22:07`, and daily reconciliation at `23:07` AEDT) so peak, midday off-peak (control group), and evening are all sampled. Because GitHub cron delivered only ~67% of a 30-slot schedule (about one run per hour), cron **oversamples at 59 slots/day** and a manifest-driven cadence gate (`src/ingestion/cadence.py`, fail-open) decides per run what is due: Sydney Trains GTFS-R when the last completed capture is `>= 25` min old, Live Traffic Hazards when `>= 45` min old (~hourly); a run with nothing due exits without installing dependencies or committing. Open-Meteo `incremental` **1x daily**; Static GTFS **1x weekly** (Sunday).
   - Compressed **Parquet** snapshots, gzipped raw TfNSW payloads (`_raw_payloads/*.gz` for lossless Bronze replay), and JSON run manifests (`_manifests/*.json` covering `SUCCESS`, `EMPTY`, and `FAILED`) are committed exclusively to the isolated **`data-snapshots`** branch.
-  - Daily freshness monitoring (`snapshot_healthcheck.yml`) verifies `data-snapshots` received commits within 24 hours, flags `FAILED` manifests, and reports capture completeness (completed runs vs scheduled slots).
+  - Daily freshness monitoring (`snapshot_healthcheck.yml`) verifies `data-snapshots` received commits within 24 hours, flags `FAILED` manifests, and reports capture completeness (completed captures vs capture targets).
 - **v2 Extensibility**: `src/ingestion/base_extractor.py` abstracts HTTP retry, rate-limiting, raw archiving, run manifests, and audit metadata injection so **TfNSW Service Alerts (v2, Protobuf)** and **AEMO** market feeds can be added in v2 without altering downstream v1 contracts.
 
 ---
@@ -43,7 +43,7 @@ Core engineering pillars:
 ```text
 au-fabric-medallion-mcp/
 ├── .github/workflows/
-│   ├── scheduled_ingest.yml          # 30x/day TfNSW (hazards ~hourly) + daily Weather + weekly Static GTFS -> data-snapshots
+│   ├── scheduled_ingest.yml          # 59 cron slots/day, gated: Trains ~30 min, Hazards ~hourly + daily Weather + weekly Static GTFS -> data-snapshots
 │   ├── snapshot_healthcheck.yml      # Daily freshness, manifest failure & capture-completeness check
 │   └── ci_tests.yml                  # Pytest + Data Contract validation on PR/push
 ├── data/                             # Local gitignored working directory (.gitkeep tracked)
@@ -77,7 +77,7 @@ au-fabric-medallion-mcp/
 ├── src/                              # Reusable Python engineering toolkit
 │   ├── ingestion/
 │   │   ├── base_extractor.py
-│   │   ├── cadence.py                # Manifest-driven capture cadence gate (hourly hazards)
+│   │   ├── cadence.py                # Manifest-driven capture cadence gate (30-min trains, hourly hazards)
 │   │   ├── open_meteo_extractor.py
 │   │   ├── tfnsw_trains_extractor.py
 │   │   ├── tfnsw_hazards_extractor.py

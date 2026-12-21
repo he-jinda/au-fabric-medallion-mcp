@@ -15,7 +15,7 @@ on:
       run_static_gtfs:
         description: "Also run weekly Sydney Trains Static GTFS stops extractor"
         required: false
-        default: true
+        default: false
         type: boolean
   schedule:
     # =========================================================================
@@ -24,30 +24,40 @@ on:
     #   - AEDT (UTC+11): First Sunday in October -> First Sunday in April
     #   - AEST (UTC+10): First Sunday in April   -> First Sunday in October
     #
-    # Off-:00 minute marks (:07 / :37) avoid GitHub Actions top-of-hour queue
-    # congestion. Measured on 2026-12-19: scheduled runs start ~30 min late and
-    # are occasionally dropped, so the window starts at 06:37 AEDT and samples
-    # continuously rather than relying on precise peak-only slots (see ADR-002).
+    # Measured delivery (2026-12-19 -> 2026-12-21, see ADR-002 section 2.3): with 30
+    # slots/day scheduled, GitHub started only ~20 runs/day, roughly one per hour
+    # (median gap 56 min). The nominal schedule is therefore NOT the capture
+    # cadence. Cron now OVERSAMPLES (59 slots/day, every 15 min in the daytime
+    # window) and a manifest-driven gate decides per run what is actually due, so
+    # whichever slots GitHub does deliver are used and extra ones exit cheaply.
     #
-    # 30 runs/day (AEDT; every slot is 1 hour earlier during AEST):
-    #   - '37 19 * * *'      -> 06:37                          (pre-peak, absorbs cron delay)
-    #   - '7,37 20-23 * * *' -> 07:07 ... 10:37 every 30 min   (AM Peak + shoulder)
-    #   - '7,37 0-7 * * *'   -> 11:07 ... 18:37 every 30 min   (midday off-peak control + PM Peak)
-    #   - '7 8-11 * * *'     -> 19:07, 20:07, 21:07, 22:07     (evening off-peak, hourly)
-    #   - '7 12 * * *'       -> 23:07 Daily Reconciliation     (also Open-Meteo incremental,
-    #                                                           and Static GTFS on Sundays UTC)
+    # 59 slots/day (AEDT; every slot is 1 hour earlier during AEST). Off-:00
+    # minute marks avoid GitHub Actions top-of-hour queue congestion:
+    #   - '37,52 19 * * *'         -> 06:37, 06:52                  (pre-peak, absorbs cron delay)
+    #   - '7,22,37,52 20-23 * * *' -> 07:07 ... 10:52 every 15 min  (AM Peak + shoulder)
+    #   - '7,22,37,52 0-7 * * *'   -> 11:07 ... 18:52 every 15 min  (midday off-peak control + PM Peak)
+    #   - '7,37 8-11 * * *'        -> 19:07 ... 22:37 every 30 min  (evening off-peak)
+    #   - '7 12 * * *'             -> 23:07 Daily Reconciliation    (also Open-Meteo incremental,
+    #                                                                and Static GTFS on Sundays UTC)
+    #     ^ must stay byte-identical to RECONCILE_CRON below.
     #
-    # Sources per run:
-    #   - Sydney Trains GTFS-R: every run.
-    #   - Live Traffic Hazards: only when the last completed hazards capture on
-    #     data-snapshots is >= HAZARDS_MIN_INTERVAL_MINUTES old (~hourly). This is
-    #     decided from run manifests (src/ingestion/cadence.py), NOT from which
-    #     cron fired, so a delayed/dropped slot self-heals on the next run.
+    # Sources per run - decided from run manifests on data-snapshots
+    # (src/ingestion/cadence.py, fail-open), NOT from which cron fired:
+    #   - Sydney Trains GTFS-R: when the last completed capture is
+    #     >= TRAINS_MIN_INTERVAL_MINUTES old (target: every 30 min). Always on the
+    #     reconciliation slot and on manual dispatch.
+    #   - Live Traffic Hazards: when the last completed capture is
+    #     >= HAZARDS_MIN_INTERVAL_MINUTES old (~hourly). Always on manual dispatch.
+    #   - A run where nothing is due skips Python setup, extraction and commit and
+    #     exits green.
+    #   - Fail-open is never silent: if the gate cannot read the manifests or
+    #     fails, the run still captures but raises a ::warning::, and
+    #     snapshot_healthcheck.yml warns when captures exceed MAX_COMPLETENESS_PCT.
     # =========================================================================
-    - cron: "37 19 * * *"
-    - cron: "7,37 20-23 * * *"
-    - cron: "7,37 0-7 * * *"
-    - cron: "7 8-11 * * *"
+    - cron: "37,52 19 * * *"
+    - cron: "7,22,37,52 20-23 * * *"
+    - cron: "7,22,37,52 0-7 * * *"
+    - cron: "7,37 8-11 * * *"
     - cron: "7 12 * * *"
 
 permissions:
@@ -62,6 +72,11 @@ jobs:
     name: Capture Bronze Snapshots, Raw .gz & Manifests -> data-snapshots
     runs-on: ubuntu-latest
 
+    env:
+      # Daily reconciliation slot. Must stay byte-identical to the last
+      # `schedule` cron entry above (tests/test_pipeline.py asserts this).
+      RECONCILE_CRON: "7 12 * * *"
+
     steps:
       - name: Checkout code from main
         uses: actions/checkout@v4
@@ -69,7 +84,99 @@ jobs:
           ref: main
           path: code
 
+      - name: Checkout isolated data-snapshots branch (read manifests for cadence gate; commit target)
+        uses: actions/checkout@v4
+        with:
+          ref: data-snapshots
+          path: snapshots
+          fetch-depth: 1
+
+      # Runs on the runner's system python3: cadence.py is standard-library only,
+      # so a run where nothing is due never pays for Python setup / pip install.
+      # Fail-open at every level: a gate error, a failed step (continue-on-error)
+      # or a missing output all mean "capture".
+      - name: Decide which sources are due (manifest-driven cadence gate, fail-open)
+        id: gate
+        continue-on-error: true
+        working-directory: code
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
+          # 20 min: above one 15-min slot width (on-time slots still collapse to
+          # exact 30-min captures) and well below the 30-min target, so a slot
+          # that arrives late captures instead of being skipped (ADR-002 2.3).
+          TRAINS_MIN_INTERVAL_MINUTES: "20"
+          HAZARDS_MIN_INTERVAL_MINUTES: "45"
+          SNAPSHOTS_BRONZE: ${{ github.workspace }}/snapshots/bronze
+        run: |
+          set -uo pipefail
+
+          # cadence.py prints exactly true/false on stdout and its reason on
+          # stderr. The reasons are collected so that a fail-open decision is
+          # logged and raised as a warning instead of passing silently.
+          GATE_LOG="${RUNNER_TEMP:-/tmp}/cadence_gate.log"
+          : > "${GATE_LOG}"
+          GATE_PROBLEMS=""
+
+          gate_due() {  # $1 = table name, $2 = minimum interval in minutes
+            python3 -m src.ingestion.cadence \
+              --bronze-root "${SNAPSHOTS_BRONZE}" \
+              --table-name "$1" \
+              --min-interval-minutes "$2" 2>>"${GATE_LOG}"
+          }
+
+          # Manual dispatch always captures both feeds. The reconciliation slot
+          # always captures trains (and Open-Meteo / Sunday static GTFS below).
+          RUN_TRAINS="true"
+          RUN_HAZARDS="true"
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
+            if [ "${SCHEDULE_CRON}" != "${RECONCILE_CRON}" ]; then
+              if ! RUN_TRAINS="$(gate_due raw_tfnsw_train_trip_updates "${TRAINS_MIN_INTERVAL_MINUTES}")"; then
+                RUN_TRAINS="true"
+                GATE_PROBLEMS="${GATE_PROBLEMS} trains-gate-error"
+              fi
+            fi
+            if ! RUN_HAZARDS="$(gate_due raw_tfnsw_traffic_hazards "${HAZARDS_MIN_INTERVAL_MINUTES}")"; then
+              RUN_HAZARDS="true"
+              GATE_PROBLEMS="${GATE_PROBLEMS} hazards-gate-error"
+            fi
+          fi
+          cat "${GATE_LOG}" 2>/dev/null || true
+
+          # Anything other than an explicit "false" captures.
+          [ "${RUN_TRAINS}" = "false" ] || RUN_TRAINS="true"
+          [ "${RUN_HAZARDS}" = "false" ] || RUN_HAZARDS="true"
+
+          # Fail-open must be visible: if the manifests cannot be read, every
+          # one of the 59 daily slots captures (about twice the planned storage).
+          if grep -qE "fail-open|no completed capture" "${GATE_LOG}" 2>/dev/null; then
+            GATE_PROBLEMS="${GATE_PROBLEMS} manifests-missing-or-unreadable"
+          fi
+          if [ -n "${GATE_PROBLEMS}" ]; then
+            echo "::warning::Cadence gate failed open (${GATE_PROBLEMS# }): capturing anyway. If this repeats, every cron slot captures. Check the data-snapshots checkout and src/ingestion/cadence.py (ADR-002 2.3)."
+          fi
+
+          ANY_DUE="true"
+          if [ "${RUN_TRAINS}" = "false" ] && [ "${RUN_HAZARDS}" = "false" ]; then
+            ANY_DUE="false"
+            echo "::notice::Nothing due: trains < ${TRAINS_MIN_INTERVAL_MINUTES} min and hazards < ${HAZARDS_MIN_INTERVAL_MINUTES} min since the last completed capture. Skipping extraction and commit."
+          fi
+
+          echo "run_trains=${RUN_TRAINS} run_hazards=${RUN_HAZARDS} any_due=${ANY_DUE}"
+          {
+            echo "run_trains=${RUN_TRAINS}"
+            echo "run_hazards=${RUN_HAZARDS}"
+            echo "any_due=${ANY_DUE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      # continue-on-error hides a failed gate step behind a green job, so say it.
+      - name: Warn if the cadence gate step itself failed (fail-open)
+        if: steps.gate.outcome == 'failure'
+        run: |
+          echo "::warning::Cadence gate step failed; failing open, so this run captures every source. If this repeats, every cron slot captures (ADR-002 2.3)."
+
       - name: Validate required secrets
+        if: steps.gate.outputs.any_due != 'false'
         env:
           TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
         run: |
@@ -81,6 +188,7 @@ jobs:
           echo "TFNSW_API_KEY secret is present (value masked)."
 
       - name: Set up Python 3.12
+        if: steps.gate.outputs.any_due != 'false'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -88,20 +196,15 @@ jobs:
           cache-dependency-path: code/requirements.txt
 
       - name: Install Python dependencies
+        if: steps.gate.outputs.any_due != 'false'
         working-directory: code
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Checkout isolated data-snapshots branch (read manifests for cadence gate; commit target)
-        uses: actions/checkout@v4
-        with:
-          ref: data-snapshots
-          path: snapshots
-          fetch-depth: 1
-
       - name: Run Bronze extractors (preserve manifests even on partial failure)
         id: extract
+        if: steps.gate.outputs.any_due != 'false'
         working-directory: code
         env:
           TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
@@ -109,8 +212,9 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
           INPUT_OPEN_METEO_MODE: ${{ inputs.open_meteo_mode || 'none' }}
           INPUT_RUN_STATIC_GTFS: ${{ inputs.run_static_gtfs || 'false' }}
-          HAZARDS_MIN_INTERVAL_MINUTES: "45"
-          SNAPSHOTS_BRONZE: ${{ github.workspace }}/snapshots/bronze
+          # Empty (gate step failed) is treated as "capture" below.
+          RUN_TRAINS: ${{ steps.gate.outputs.run_trains }}
+          RUN_HAZARDS: ${{ steps.gate.outputs.run_hazards }}
         run: |
           set -uo pipefail
           STAGING_DIR="${RUNNER_TEMP}/bronze_staging"
@@ -122,7 +226,7 @@ jobs:
           OPEN_METEO_MODE="none"
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             OPEN_METEO_MODE="${INPUT_OPEN_METEO_MODE}"
-          elif [ "${SCHEDULE_CRON}" = "7 12 * * *" ]; then
+          elif [ "${SCHEDULE_CRON}" = "${RECONCILE_CRON}" ]; then
             OPEN_METEO_MODE="incremental"
           fi
 
@@ -134,23 +238,19 @@ jobs:
             echo "[open_meteo] Skipped (runs on the daily reconciliation slot or via workflow_dispatch)."
           fi
 
-          # 2. Always capture the ephemeral Sydney Trains feed (Parquet + raw .pb.gz + manifest)
-          python -m src.ingestion.tfnsw_trains_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
-
-          # 2b. Live Traffic Hazards ~hourly: manifest-driven cadence gate (fail-open).
-          #     Manual dispatch always captures. Anything other than an explicit
-          #     "false" from the gate (including errors) captures.
-          RUN_HAZARDS="true"
-          if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
-            RUN_HAZARDS="$(python -m src.ingestion.cadence \
-              --bronze-root "${SNAPSHOTS_BRONZE}" \
-              --table-name raw_tfnsw_traffic_hazards \
-              --min-interval-minutes "${HAZARDS_MIN_INTERVAL_MINUTES}" || echo true)"
+          # 2. Sydney Trains GTFS-R (Parquet + raw .pb.gz + manifest) and
+          # 2b. Live Traffic Hazards: each captured unless the cadence gate step
+          #     returned an explicit "false" for it (fail-open).
+          if [ "${RUN_TRAINS:-true}" != "false" ]; then
+            python -m src.ingestion.tfnsw_trains_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
+          else
+            echo "[tfnsw_trains] Skipped (cadence gate: last completed capture too recent)."
           fi
-          if [ "${RUN_HAZARDS}" != "false" ]; then
+
+          if [ "${RUN_HAZARDS:-true}" != "false" ]; then
             python -m src.ingestion.tfnsw_hazards_extractor --output-dir "${STAGING_DIR}" || ANY_FAILED=1
           else
-            echo "[tfnsw_hazards] Skipped (last completed capture < ${HAZARDS_MIN_INTERVAL_MINUTES} min ago)."
+            echo "[tfnsw_hazards] Skipped (cadence gate: last completed capture too recent)."
           fi
 
           # 3. Weekly Static GTFS stops (Sundays at daily reconciliation slot, or manual dispatch)
@@ -158,7 +258,7 @@ jobs:
           RUN_STATIC="false"
           if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${INPUT_RUN_STATIC_GTFS}" = "true" ]; then
             RUN_STATIC="true"
-          elif [ "${SCHEDULE_CRON}" = "7 12 * * *" ] && [ "${UTC_DOW}" = "7" ]; then
+          elif [ "${SCHEDULE_CRON}" = "${RECONCILE_CRON}" ] && [ "${UTC_DOW}" = "7" ]; then
             RUN_STATIC="true"
           fi
 
@@ -171,6 +271,7 @@ jobs:
           echo "any_failed=${ANY_FAILED}" >> "${GITHUB_OUTPUT}"
 
       - name: Stage and commit Parquet snapshots, raw .gz & manifests to data-snapshots
+        if: steps.gate.outputs.any_due != 'false'
         working-directory: snapshots
         run: |
           set -euo pipefail
@@ -199,7 +300,7 @@ jobs:
           git push origin data-snapshots
 
       - name: Fail job if any extractor recorded a FAILED status
-        if: steps.extract.outputs.any_failed != '0'
+        if: steps.gate.outputs.any_due != 'false' && steps.extract.outputs.any_failed != '0'
         run: |
           echo "::error::One or more Bronze extractors failed. Inspect FAILED manifests in data-snapshots/bronze/_manifests/ and job logs above."
           exit 1
