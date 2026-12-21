@@ -54,6 +54,7 @@ AUDIT_PIPELINE_RUNS = "audit_pipeline_runs"
 # <source_system>_<YYYYMMDDTHHMMSSZ>_<8 hex>. Batch ids are interpolated into
 # Delta replace predicates, so an id that does not match must raise, not run.
 BATCH_ID_PATTERN = re.compile(r"[a-z0-9_]+_\d{8}T\d{6}Z_[0-9a-f]{8}")
+ANOMALY_WEATHER_BATCH_ID = "open_meteo_19700101T000000Z_deadbeef"
 
 # The batches of a source are the union of its run manifests and its Parquet
 # files. Neither is enough alone: EMPTY and FAILED runs write no Parquet, and the
@@ -118,12 +119,13 @@ WEATHER_RULES = (
 TRAIN_RULES = (
     Rule(
         "TRAIN_NO_STOP_TIME_UPDATE",
-        "trip_id is present, and stop_id and every other stop-level column "
-        "(TRAIN_STOP_LEVEL_COLUMNS) are NULL",
+        "trip_id and snapshot_ts_utc are present, and stop_id and every other "
+        "stop-level column (TRAIN_STOP_LEVEL_COLUMNS) are NULL",
     ),
     Rule(
         "PROTOBUF_DECODE_PARTIAL",
-        "is_partial_decode is true, and trip_id and stop_id are both NULL",
+        "is_partial_decode is true, and either (trip_id and stop_id are both "
+        "NULL) or (trip_id, stop_id and snapshot_ts_utc are all present)",
     ),
     Rule("TRAIN_NULL_KEY", "trip_id, stop_id or snapshot_ts_utc is NULL"),
     Rule(
@@ -252,7 +254,9 @@ QUARANTINE_COLUMNS = (
     # 1-based position of the row in the batch's Bronze file.
     Column("bronze_row_number", "BIGINT", nullable=False),
     Column("rule_failed", "VARCHAR", nullable=False),
-    # JSON object of the Bronze row, NULL values included.
+    # JSON object of the columns stored in that batch's Bronze Parquet file
+    # (NULL values included; excludes Hive directory columns such as
+    # `ingestion_date` and any pipeline helper columns).
     Column("raw_payload_json", "VARCHAR", nullable=False),
     Column("_raw_payload_hash", "VARCHAR", nullable=False),
     Column("_ingestion_ts_utc", TIMESTAMP_TYPE, nullable=False),
@@ -290,9 +294,10 @@ class SourceContract:
 
 
 # Silver tables are written with MERGE on `merge_key`. When several batches carry
-# the same key, the row with the latest `_ingestion_ts_utc` wins, whatever order
-# the batches are processed in: replaying an old batch must not overwrite newer
-# values. Measured: 139 of 288 repeated weather keys changed value.
+# the same key, the row with the latest `_ingestion_ts_utc` wins (ties broken by
+# lexicographically greatest `_batch_id`), whatever order the batches are
+# processed in: replaying an old batch must not overwrite newer values.
+# Measured: 139 of 288 repeated weather keys changed value.
 SOURCES = (
     SourceContract(
         RAW_WEATHER,
@@ -374,8 +379,10 @@ MAX_CORRIDOR_DISTANCE_KM = 45.0
 # Match the whole label. A station is in scope when any of its platforms has one.
 SUBURBAN_LINE_PATTERN = re.compile(r"T[1-9]")
 
-# `route_line` is the first label in alphabetical order among suburban lines, then
-# among other passenger lines. It is NULL when only these labels remain.
+# Derived from the stop row's own comma-separated `route_lines` (not the
+# station-level union used for `corridor_code`): first label in alphabetical
+# order among suburban lines, then among other passenger lines, or NULL when
+# `route_lines` is NULL or only these labels remain.
 NON_PASSENGER_ROUTE_LABELS = ("Non Revenue", "Out Of Service")
 
 # ---------------------------------------------------------------------------
@@ -396,8 +403,10 @@ STATION_TRACKED_COLUMNS = (
 # snapshot_ts_utc of the first capture without it, and is_current is false. If it
 # returns, a new version starts at that capture.
 
-# station_sk = md5(stop_id + "|" + valid_from_utc as epoch milliseconds). Epoch
-# milliseconds do not depend on the session time zone; a formatted timestamp does.
+# station_sk = md5(stop_id + "|" + str(truncated integer milliseconds since
+# 1970-01-01T00:00:00Z of valid_from_utc)) — floor/truncate sub-millisecond
+# microseconds (e.g. `epoch_us // 1000`), never round. Integer epoch
+# milliseconds do not depend on the session time zone; a formatted string does.
 STATION_SK_SEPARATOR = "|"
 
 # ---------------------------------------------------------------------------
@@ -435,9 +444,12 @@ class BuildSilver(Protocol):
         Raises ValueError for a batch id that does not match BATCH_ID_PATTERN, and
         RuntimeError when a batch does not reconcile.
 
-        `inject_anomalies` adds one extra weather batch in which every weather rule
-        matches at least one row. It is for tests on a throwaway `lakehouse_root`:
-        the batch also contains accepted rows, which reach the Silver table.
+        `inject_anomalies` synthesises one extra deterministic weather batch
+        (`ANOMALY_WEATHER_BATCH_ID`, without writing to or mutating `bronze_root`)
+        in which every weather rule matches at least one row. It is for tests on
+        a throwaway `lakehouse_root`: the batch is included in `audit_pipeline_runs`
+        and the returned `SilverRunResult.batches`, and also contains accepted
+        rows, which reach the Silver table.
         """
         ...
 

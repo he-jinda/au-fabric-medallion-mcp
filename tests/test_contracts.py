@@ -130,6 +130,8 @@ def test_batch_id_pattern_accepts_real_ids_and_rejects_unsafe_ones() -> None:
         batch_id = BaseExtractor.generate_batch_id(extractor_cls)
         assert c.BATCH_ID_PATTERN.fullmatch(batch_id)
 
+    assert c.BATCH_ID_PATTERN.fullmatch(c.ANOMALY_WEATHER_BATCH_ID)
+
     good = "tfnsw_sydney_trains_20261221T221320Z_2976a872"
     for bad in ("", "B1", good + "' OR 1=1", good + "\n", good.upper()):
         assert not c.BATCH_ID_PATTERN.fullmatch(bad)
