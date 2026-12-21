@@ -66,7 +66,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | 3 | Read-only MCP QA server, CI, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
-The authoritative status, guardrails and working rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); the engineering log is [`docs/DEVLOG.md`](docs/DEVLOG.md).
+The authoritative status, guardrails and AI review rules are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); key architectural trade-offs live in [`docs/ADR/`](docs/ADR/).
 
 ## Capture Schedule — Scheduled vs Actually Delivered
 
@@ -87,7 +87,7 @@ Measured from the run manifests on `data-snapshots` at commit `2a73702` (2026-12
 .github/workflows/   scheduled_ingest.yml (capture), snapshot_healthcheck.yml (freshness + completeness)
 src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 tests/               pytest suite for the ingestion layer
-docs/                PLAN, ADRs, DEVLOG, LESSONS_LEARNED, BENCHMARK, proposals
+docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), fabric-adapter (Fabric / Power BI)
 fabric/ powerbi/ mcp_server/ templates/   scaffolds for Phases 2–4
 ```

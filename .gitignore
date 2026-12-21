@@ -36,10 +36,12 @@ data/gold/*
 *.db
 *.sqlite
 
-# --- Private Study Notes, Requirements Ledger & Local AI Handover (Keep Public Repo Curated) ---
+# --- Private Study Notes, Detailed Logs & Local AI Handover (Keep Public Repo Curated) ---
 docs/LEARNING_GUIDE.md
 docs/LEAD_REQUIREMENTS.md
 docs/HANDOVER.md
+docs/DEVLOG.md
+docs/LESSONS_LEARNED.md
 docs/worklog/
 docs/proposals/
 
