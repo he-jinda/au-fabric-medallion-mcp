@@ -35,12 +35,17 @@ jobs:
           MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
           # Target completed captures per 24h (see scheduled_ingest.yml / ADR-002 2.3).
           # These are CAPTURE targets, not cron slots: cron oversamples (59 slots/day)
-          # and the manifest-driven gate captures Sydney Trains at most every ~30 min
-          # (target 30/day; up to ~34 if every evening slot is delivered, so > 100%
-          # is possible) and Live Traffic Hazards ~hourly across 06:37-23:07 AEDT.
+          # and the manifest-driven gate captures Sydney Trains when the last capture
+          # is >= 20 min old (target 30/day; ~34 when every slot is on time and more
+          # when slots arrive late, so > 100% is expected) and Live Traffic Hazards
+          # ~hourly across 06:37-23:07 AEDT.
           EXPECTED_TRAINS_PER_DAY: "30"
           EXPECTED_HAZARDS_PER_DAY: "17"
           MIN_COMPLETENESS_PCT: "70"
+          # Upper bound: a cadence gate stuck open captures on every cron slot
+          # (59/30 = 197% trains, 59/17 = 347% hazards). Normal operation cannot
+          # exceed ~150% trains (20-min gate) or ~135% hazards (45-min gate).
+          MAX_COMPLETENESS_PCT: "150"
         run: |
           python3 - <<'PY'
           import json
@@ -113,10 +118,13 @@ jobs:
                           f"FAILED run(s) alongside {stats['SUCCESS']} successful run(s)."
                       )
 
-          # 3. Capture completeness: completed (SUCCESS + EMPTY) runs vs scheduled slots.
+          # 3. Capture completeness: completed (SUCCESS + EMPTY) runs vs capture targets.
           #    GitHub cron delays/drops slots, so this is a WARNING metric, not a failure.
+          #    Too many captures is also a warning: it means the cadence gate in
+          #    scheduled_ingest.yml is failing open on every run.
           window_days = max_age_hours / 24.0
           min_pct = float(os.environ.get("MIN_COMPLETENESS_PCT", "70"))
+          max_pct = float(os.environ.get("MAX_COMPLETENESS_PCT", "150"))
           expectations = {
               "tfnsw_sydney_trains": float(os.environ.get("EXPECTED_TRAINS_PER_DAY", "30")),
               "tfnsw_traffic_hazards": float(os.environ.get("EXPECTED_HAZARDS_PER_DAY", "17")),
@@ -127,7 +135,7 @@ jobs:
               "| Source | Completed | Expected | Completeness |",
               "| :--- | ---: | ---: | ---: |",
           ]
-          print("\n=== Capture Completeness (Completed vs Scheduled) ===")
+          print("\n=== Capture Completeness (Completed vs Target) ===")
           for src, per_day in expectations.items():
               expected = per_day * window_days
               stats = counts.get(src, {"SUCCESS": 0, "EMPTY": 0, "FAILED": 0})
@@ -141,6 +149,14 @@ jobs:
                       f"({completed}/{expected:.0f}) — below {min_pct:.0f}% target. "
                       "GitHub cron may be delaying or dropping scheduled slots "
                       "(see ADR-002 2.3: fall back to an external scheduler if this persists)."
+                  )
+              elif pct > max_pct:
+                  print(
+                      f"::warning::Capture completeness for '{src}' is {pct:.0f}% "
+                      f"({completed}/{expected:.0f}) — above {max_pct:.0f}% of target. "
+                      "The cadence gate in scheduled_ingest.yml may be failing open on "
+                      "every run (each cron slot capturing); check the 'Decide which "
+                      "sources are due' step logs (see ADR-002 2.3)."
                   )
 
           step_summary = os.environ.get("GITHUB_STEP_SUMMARY")

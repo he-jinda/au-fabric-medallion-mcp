@@ -752,14 +752,16 @@ def test_cadence_cli_prints_only_true_or_false(
 
 
 # ---------------------------------------------------------------------------
-# 7. Sydney Trains Cadence Gate (oversampled cron + manifest gate, see LL-011)
+# 7. Sydney Trains Cadence Gate (oversampled cron + manifest gate, see LL-011..LL-014)
 # ---------------------------------------------------------------------------
 
 TRAINS_TABLE = "raw_tfnsw_train_trip_updates"
-TRAINS_MIN_INTERVAL_MINUTES = 25
-SCHEDULED_INGEST_WORKFLOW = (
-    Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scheduled_ingest.yml"
-)
+# 20, not 25: see ADR-002 2.3 and LL-013 (cross-model review R1, SF-2).
+TRAINS_MIN_INTERVAL_MINUTES = 20
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+SCHEDULED_INGEST_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "scheduled_ingest.yml"
+SNAPSHOT_HEALTHCHECK_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "snapshot_healthcheck.yml"
+ADR_002 = _REPO_ROOT / "docs" / "ADR" / "ADR-002-static-gtfs-and-corridor-mapping.md"
 
 
 def _simulate_gated_runs(
@@ -798,11 +800,11 @@ def test_cadence_trains_gate_turns_15_minute_slots_into_30_minute_captures(
 def test_cadence_trains_gate_self_heals_within_one_slot_after_dropped_or_late_run(
     tmp_path: Path,
 ) -> None:
-    # 20:07 delivered; 20:22 delivered 9 min late; 20:37 dropped by the scheduler;
+    # 20:07 delivered; 20:22 delivered 3 min late; 20:37 dropped by the scheduler;
     # 20:52 delivered; then the pattern re-anchors on the delivered runs.
     runs = [
         datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc),
-        datetime(2026, 12, 21, 20, 31, tzinfo=timezone.utc),  # 23 min after capture
+        datetime(2026, 12, 21, 20, 25, tzinfo=timezone.utc),  # 17 min after capture
         datetime(2026, 12, 21, 20, 52, tzinfo=timezone.utc),  # 44 min after capture
         datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc),  # 14 min after capture
         datetime(2026, 12, 21, 21, 22, tzinfo=timezone.utc),  # 29 min after capture
@@ -811,6 +813,32 @@ def test_cadence_trains_gate_self_heals_within_one_slot_after_dropped_or_late_ru
     captured = _simulate_gated_runs(tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES)
 
     assert captured == [runs[0], runs[2], runs[4]]
+
+
+def test_cadence_trains_gate_late_slot_captures_instead_of_leaving_a_long_gap(
+    tmp_path: Path,
+) -> None:
+    # LL-013 (review R1, SF-2). The 20:07 slot starts 6 minutes late; the later
+    # slots are on time. The 20:37 slot is then 23 min after the last capture.
+    runs = [
+        datetime(2026, 12, 21, 20, 13, tzinfo=timezone.utc),
+        datetime(2026, 12, 21, 20, 22, tzinfo=timezone.utc),  # 8 min after capture
+        datetime(2026, 12, 21, 20, 37, tzinfo=timezone.utc),  # 23 min after capture
+        datetime(2026, 12, 21, 20, 52, tzinfo=timezone.utc),
+        datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc),
+    ]
+
+    captured = _simulate_gated_runs(
+        tmp_path / "interval_20", TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES
+    )
+    assert captured == [runs[0], runs[2], runs[4]]
+    gaps = [(b - a).total_seconds() / 60 for a, b in zip(captured, captured[1:])]
+    assert max(gaps) <= 30
+
+    # The interval first proposed (25 min) skips the 20:37 slot and leaves 39 min.
+    with_25 = _simulate_gated_runs(tmp_path / "interval_25", TRAINS_TABLE, runs, 25)
+    assert with_25 == [runs[0], runs[3]]
+    assert (with_25[1] - with_25[0]).total_seconds() / 60 == 39
 
 
 def test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence(
@@ -829,12 +857,14 @@ def test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence(
     ]
 
     for capture_ts in delivered:
-        # The gate runs up to ~1 minute before the extractor stamps its manifest.
+        # The gate runs before Python setup and pip install, so it can be up to
+        # ~1.5 min ahead of the manifest stamp on a cold cache; 3 min leaves a
+        # margin (LL-013: at a 25-min interval this replay fails).
         due, reason = is_capture_due(
             tmp_path,
             TRAINS_TABLE,
             TRAINS_MIN_INTERVAL_MINUTES,
-            now_utc=capture_ts - timedelta(minutes=1),
+            now_utc=capture_ts - timedelta(minutes=3),
         )
         assert due is True, reason
         _write_manifest(tmp_path, TRAINS_TABLE, capture_ts, "SUCCESS")
@@ -895,3 +925,47 @@ def test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot() -> None:
 
     # A run where nothing is due must be decided before Python is installed.
     assert workflow.index("id: gate") < workflow.index("actions/setup-python")
+
+    # Fail-open contract (review R1, N-3): every step behind the gate runs unless
+    # the gate said an explicit 'false'; a missing output must never skip it.
+    gated = re.findall(r"^\s*if: (steps\.gate\.outputs\.any_due.*)$", workflow, flags=re.MULTILINE)
+    assert len(gated) == 6
+    assert all(cond.startswith("steps.gate.outputs.any_due != 'false'") for cond in gated)
+    assert "any_due == " not in workflow
+    # A skipped run must not fail the job ('' != '0' would be true on its own).
+    assert gated[-1] == (
+        "steps.gate.outputs.any_due != 'false' && steps.extract.outputs.any_failed != '0'"
+    )
+
+    # LL-014: the decision record states the same interval as the workflow.
+    adr = ADR_002.read_text(encoding="utf-8")
+    assert f"`>= {TRAINS_MIN_INTERVAL_MINUTES}` minutes old" in adr
+
+
+def test_workflows_alert_when_the_cadence_gate_fails_open() -> None:
+    # LL-012 (review R1, SF-1): failing open keeps the data, but a gate that is
+    # stuck open captures on all 59 slots/day, so it must not be silent.
+    workflow = SCHEDULED_INGEST_WORKFLOW.read_text(encoding="utf-8")
+
+    # 1. The gate CLI's own fail-open reasons and its errors raise a warning.
+    assert 'grep -qE "fail-open|no completed capture"' in workflow
+    assert "::warning::Cadence gate failed open" in workflow
+    assert "|| echo true" not in workflow  # the silent fallback is gone
+    # ... and the phrases grepped for are the ones cadence.py actually emits.
+    cadence_source = (_REPO_ROOT / "src" / "ingestion" / "cadence.py").read_text(encoding="utf-8")
+    assert "fail-open: could not inspect manifests" in cadence_source
+    assert "no completed capture found" in cadence_source
+
+    # 2. A failed gate step (hidden by continue-on-error) raises a warning.
+    assert "if: steps.gate.outcome == 'failure'" in workflow
+    assert workflow.index("id: gate") < workflow.index("steps.gate.outcome == 'failure'")
+
+    # 3. The daily healthcheck has an upper bound as well as a lower bound, set
+    #    between normal operation (<= ~150%) and a stuck-open gate (59/30 = 197%).
+    healthcheck = SNAPSHOT_HEALTHCHECK_WORKFLOW.read_text(encoding="utf-8")
+    max_pct = re.search(r'MAX_COMPLETENESS_PCT: "(\d+)"', healthcheck)
+    expected_trains = re.search(r'EXPECTED_TRAINS_PER_DAY: "(\d+)"', healthcheck)
+    assert max_pct is not None and expected_trains is not None
+    assert "elif pct > max_pct:" in healthcheck
+    stuck_open_pct = 59 / int(expected_trains.group(1)) * 100
+    assert 135 <= int(max_pct.group(1)) < stuck_open_pct

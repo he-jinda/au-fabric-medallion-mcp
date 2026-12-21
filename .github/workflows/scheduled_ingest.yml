@@ -50,6 +50,9 @@ on:
     #     >= HAZARDS_MIN_INTERVAL_MINUTES old (~hourly). Always on manual dispatch.
     #   - A run where nothing is due skips Python setup, extraction and commit and
     #     exits green.
+    #   - Fail-open is never silent: if the gate cannot read the manifests or
+    #     fails, the run still captures but raises a ::warning::, and
+    #     snapshot_healthcheck.yml warns when captures exceed MAX_COMPLETENESS_PCT.
     # =========================================================================
     - cron: "37,52 19 * * *"
     - cron: "7,22,37,52 20-23 * * *"
@@ -99,11 +102,28 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           SCHEDULE_CRON: ${{ github.event.schedule }}
-          TRAINS_MIN_INTERVAL_MINUTES: "25"
+          # 20 min: above one 15-min slot width (on-time slots still collapse to
+          # exact 30-min captures) and well below the 30-min target, so a slot
+          # that arrives late captures instead of being skipped (ADR-002 2.3).
+          TRAINS_MIN_INTERVAL_MINUTES: "20"
           HAZARDS_MIN_INTERVAL_MINUTES: "45"
           SNAPSHOTS_BRONZE: ${{ github.workspace }}/snapshots/bronze
         run: |
           set -uo pipefail
+
+          # cadence.py prints exactly true/false on stdout and its reason on
+          # stderr. The reasons are collected so that a fail-open decision is
+          # logged and raised as a warning instead of passing silently.
+          GATE_LOG="${RUNNER_TEMP:-/tmp}/cadence_gate.log"
+          : > "${GATE_LOG}"
+          GATE_PROBLEMS=""
+
+          gate_due() {  # $1 = table name, $2 = minimum interval in minutes
+            python3 -m src.ingestion.cadence \
+              --bronze-root "${SNAPSHOTS_BRONZE}" \
+              --table-name "$1" \
+              --min-interval-minutes "$2" 2>>"${GATE_LOG}"
+          }
 
           # Manual dispatch always captures both feeds. The reconciliation slot
           # always captures trains (and Open-Meteo / Sunday static GTFS below).
@@ -111,20 +131,30 @@ jobs:
           RUN_HAZARDS="true"
           if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
             if [ "${SCHEDULE_CRON}" != "${RECONCILE_CRON}" ]; then
-              RUN_TRAINS="$(python3 -m src.ingestion.cadence \
-                --bronze-root "${SNAPSHOTS_BRONZE}" \
-                --table-name raw_tfnsw_train_trip_updates \
-                --min-interval-minutes "${TRAINS_MIN_INTERVAL_MINUTES}" || echo true)"
+              if ! RUN_TRAINS="$(gate_due raw_tfnsw_train_trip_updates "${TRAINS_MIN_INTERVAL_MINUTES}")"; then
+                RUN_TRAINS="true"
+                GATE_PROBLEMS="${GATE_PROBLEMS} trains-gate-error"
+              fi
             fi
-            RUN_HAZARDS="$(python3 -m src.ingestion.cadence \
-              --bronze-root "${SNAPSHOTS_BRONZE}" \
-              --table-name raw_tfnsw_traffic_hazards \
-              --min-interval-minutes "${HAZARDS_MIN_INTERVAL_MINUTES}" || echo true)"
+            if ! RUN_HAZARDS="$(gate_due raw_tfnsw_traffic_hazards "${HAZARDS_MIN_INTERVAL_MINUTES}")"; then
+              RUN_HAZARDS="true"
+              GATE_PROBLEMS="${GATE_PROBLEMS} hazards-gate-error"
+            fi
           fi
+          cat "${GATE_LOG}" 2>/dev/null || true
 
           # Anything other than an explicit "false" captures.
           [ "${RUN_TRAINS}" = "false" ] || RUN_TRAINS="true"
           [ "${RUN_HAZARDS}" = "false" ] || RUN_HAZARDS="true"
+
+          # Fail-open must be visible: if the manifests cannot be read, every
+          # one of the 59 daily slots captures (about twice the planned storage).
+          if grep -qE "fail-open|no completed capture" "${GATE_LOG}" 2>/dev/null; then
+            GATE_PROBLEMS="${GATE_PROBLEMS} manifests-missing-or-unreadable"
+          fi
+          if [ -n "${GATE_PROBLEMS}" ]; then
+            echo "::warning::Cadence gate failed open (${GATE_PROBLEMS# }): capturing anyway. If this repeats, every cron slot captures. Check the data-snapshots checkout and src/ingestion/cadence.py (ADR-002 2.3)."
+          fi
 
           ANY_DUE="true"
           if [ "${RUN_TRAINS}" = "false" ] && [ "${RUN_HAZARDS}" = "false" ]; then
@@ -138,6 +168,12 @@ jobs:
             echo "run_hazards=${RUN_HAZARDS}"
             echo "any_due=${ANY_DUE}"
           } >> "${GITHUB_OUTPUT}"
+
+      # continue-on-error hides a failed gate step behind a green job, so say it.
+      - name: Warn if the cadence gate step itself failed (fail-open)
+        if: steps.gate.outcome == 'failure'
+        run: |
+          echo "::warning::Cadence gate step failed; failing open, so this run captures every source. If this repeats, every cron slot captures (ADR-002 2.3)."
 
       - name: Validate required secrets
         if: steps.gate.outputs.any_due != 'false'
