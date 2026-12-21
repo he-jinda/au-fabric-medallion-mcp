@@ -4,7 +4,7 @@
 - **Author**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Task source**: `docs/proposals/2026-12-21-handoff-to-code.md` task T3 (the file is on the T1 branch).
 - **Branch / base / commit**: `docs/t3-entry-files-session-handoff` from `main` @ `d06af87`; commits `f2ad934` (entry files + Section 7) and `6aacf9c` (Section 7 refreshed). The handover protocol (`docs/HANDOVER.md`, `docs/worklog/`, `AGENTS.md` §2 / §5 / §7 changes) is a later commit on the same branch — see `2026-12-21-handover-protocol.md`.
-- **Status**: Pushed. **Not merged.** No cross-model review required (docs only).
+- **Status**: **Merged into `main`** by fast-forward at `6646d4c` on 2026-12-21 (see `2026-12-21-merge-T3-handover-into-main.md`). No cross-model review was required (docs only).
 
 ## 1. Goal and scope
 Make every AI tool load the same project context automatically, and give the next session a place to find the current state. Docs only.

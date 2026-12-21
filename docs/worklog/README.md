@@ -14,7 +14,7 @@ One detailed record per **part of work** (task, sub-task, review, or phase), wri
 
 Work records and `docs/HANDOVER.md` are maintained on `main` as docs-only changes — committed directly or through a short-lived docs branch, as the project lead prefers, and pushed only with the lead's approval like every push — **not** on task branches. `main` must always describe every open branch; if these files lived on task branches they would conflict with each other and `main` would go stale.
 
-One exception: the first set (2026-12-21) is on `docs/t3-entry-files-session-handoff`, because it replaces that branch's Session Handoff design. It reaches `main` when that branch is merged.
+One exception: the first set (2026-12-21) was written on `docs/t3-entry-files-session-handoff`, because it replaced that branch's Session Handoff design. It reached `main` by fast-forward merge at `6646d4c`.
 
 ## Template
 

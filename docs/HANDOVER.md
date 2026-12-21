@@ -2,10 +2,10 @@
 
 > **Every AI agent reads this file in full at the start of every session** (`AGENTS.md` §2), then follows §1. It is overwritten in place whenever a part of work ends (`AGENTS.md` §5.7), so it always describes *now*. The step-by-step history behind each line is in [`docs/worklog/`](worklog/README.md).
 
-- **Last updated**: 2026-12-21 10:55 AEDT (2026-12-20 23:55 UTC)
+- **Last updated**: 2026-12-21 11:05 AEDT (2026-12-21 00:05 UTC)
 - **Updated by**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Project lead**: the repository owner. The lead approves every push, merge and decision. Agents propose; the lead decides.
-- **Where this file lives**: on branch `docs/t3-entry-files-session-handoff` until that branch is merged into `main` (merge queue item 1). After that it is maintained on `main`.
+- **Where this file lives**: on `main`, and it is maintained there (`AGENTS.md` §5.7). Task branches cut before `6646d4c` do not contain it — read it from `origin/main`.
 
 ---
 
@@ -65,20 +65,22 @@ From the lead's handoff of 2026-12-21 (`docs/proposals/2026-12-21-handoff-to-cod
 
 ## 3. Repository state (as of "Last updated")
 
-`main` = `origin/main` = `d06af87` (Phase 1.6). **No task branch below is merged, and no pull request is open.** The production schedule is therefore still the Phase 1.6 workflow on `main`.
+`main` = `origin/main` contains Phase 1.6 + T3 + the handover protocol: it was fast-forwarded from `d06af87` to `6646d4c` on 2026-12-21 (docs only). Commits on `main` after `6646d4c` that touch only `docs/HANDOVER.md`, `docs/worklog/` and `AGENTS.md` §7 are handover updates like this one — a record cannot name the hash of the commit that contains it, so check `git log --oneline 6646d4c..origin/main`. **The other four task branches are not merged, and no pull request is open.** The production schedule is therefore still the Phase 1.6 workflow on `main`.
 
 | Task | Branch | Tip | Changes | Gate before merge | Record |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | T1 — trains cadence gate | `feat/t1-trains-cadence-gate` | `25fa3dd` | 9 files, +461 / −68 (workflow, tests, ADR-002, docs) | Cross-model review | [T1](worklog/2026-12-21-T1-trains-cadence-gate.md) |
 | T2 — licence, README | `docs/t2-license-readme` | `263cda2` | 3 files, +181 | None | [T2](worklog/2026-12-21-T2-license-readme-attribution.md) |
-| T3 — entry files, handoff, handover protocol | `docs/t3-entry-files-session-handoff` | see `git log` | `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, `docs/HANDOVER.md`, `docs/worklog/` | None | [T3](worklog/2026-12-21-T3-entry-files-session-handoff.md), [protocol](worklog/2026-12-21-handover-protocol.md) |
+| T3 — entry files, handoff, handover protocol | `docs/t3-entry-files-session-handoff` | `6646d4c` | 11 files, +834 / −5 | **Merged into `main`** (2026-12-21) | [T3](worklog/2026-12-21-T3-entry-files-session-handoff.md), [protocol](worklog/2026-12-21-handover-protocol.md), [merge](worklog/2026-12-21-merge-T3-handover-into-main.md) |
 | T6 — apply `LL-009` / `LL-010` | `docs/t6-apply-ll009-ll010-guardrails` | `78d887c` | 2 files, +14 / −3 | None | [T6](worklog/2026-12-21-T6-apply-ll009-ll010-guardrails.md) |
 | T7 step 1 — `ADR-003` | `docs/t7-adr-003-engine-layout` | `5b54244` | 4 files, +191 / −7 | Smoke test + cross-model review | [T7 step 1](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md) |
 | T2 — snapshot README | `data-snapshots` | `aba5351` (README only) | live | — | [T2](worklog/2026-12-21-T2-license-readme-attribution.md) |
 
 - `data-snapshots` tip when this was written: `324e8e5` (automated capture 2026-12-20T23:43:45Z, 6 files), directly on top of `aba5351` — the hourly capture is healthy after the README push.
-- Tests: `pytest tests/test_pipeline.py` → 20 passed on `main` and on every branch except T1, where it is 25 passed.
-- Merge simulation (`git merge-tree --write-tree`): every pair of the five branches merges cleanly.
+- Tests: `pytest tests/test_pipeline.py` → 20 passed on `main` @ `6646d4c` and on every branch except T1, where it is 25 passed.
+- Merge simulation (`git merge-tree --write-tree`): each of the four unmerged branches merges cleanly into `main` @ `6646d4c`, and every pair of them merges cleanly with each other.
+- All four unmerged branches were cut from `d06af87`, so they do not contain `docs/HANDOVER.md` or `docs/worklog/`. That is expected; do not copy these files onto them.
+- The remote branch `docs/t3-entry-files-session-handoff` still exists and points at the same commit as `main`. It can be deleted; that is the lead's call.
 - Local-only, not in git: `docs/LEARNING_GUIDE.md` (git-ignored; has a Phase 1.7 section, no Phase 1.6 section), `.env`.
 
 ---
@@ -106,11 +108,14 @@ Focus: re-check the version facts against the live pages; run the smoke test if 
 
 Recommended order — all pairs merge cleanly, so the order is about dependencies, not conflicts:
 
-1. `docs/t3-entry-files-session-handoff` — first, so `main` carries this file and the work records.
-2. `docs/t2-license-readme`
-3. `docs/t6-apply-ll009-ll010-guardrails`
-4. `feat/t1-trains-cadence-gate` — after review R1. **This changes production**: do the post-merge checks in §6 item E1 the same day.
-5. `docs/t7-adr-003-engine-layout` — after the smoke test and review R2.
+1. `docs/t2-license-readme`
+2. `docs/t6-apply-ll009-ll010-guardrails`
+3. `feat/t1-trains-cadence-gate` — after review R1. **This changes production**: do the post-merge checks in §6 item E1 the same day.
+4. `docs/t7-adr-003-engine-layout` — after the smoke test and review R2.
+
+Done: `docs/t3-entry-files-session-handoff` was fast-forwarded into `main` at `6646d4c` on 2026-12-21 at the lead's request.
+
+After each merge, the agent that performs it updates this file and writes a short merge record (`AGENTS.md` §5.7).
 
 There is no `gh` CLI on the lead's workstation; pull requests are opened on github.com.
 
@@ -122,8 +127,8 @@ There is no `gh` CLI on the lead's workstation; pull requests are opened on gith
 | :-- | :-- | :-- | :-- |
 | E1 | **Post-merge check of T1** | T1 merged into `main` | Next 3–4 scheduled runs are green; at least one run ends with the "Nothing due" notice and no commit; 24 h of trains captures measured with the script in the T1 record §2. If below ~80% of 30/day → propose Option B (external scheduler) to the lead. Results in a work record; `ADR-002` §2.3 amendment wording updated. |
 | E2 | **Refresh the capture table in `README.md`** | E1 measured; T2 merged | Table shows the re-measured figures; the "fix in review" note is gone. |
-| E3 | **Bring `AGENTS.md` §3 and `docs/DEVLOG.md` up to date** | T2, T3, T6 merged | §3 records T2 / T3 / T6 / T7 step 1 and ticks the Phase 1.6 follow-up "add `LICENSE` + data attribution + `README.md`"; `DEVLOG.md` has an entry for them. |
-| E4 | **T4 — doc hygiene and skill restructure** (handoff T4) | T1, T3, T6 merged (it edits the same files) | `AGENTS.md` §4 links to the skill instead of repeating it; `skills/fabric-adapter` renamed to `skills/project-sydney-fabric` with all paths updated; `core-data-qa` free of project-specific paths; `CLAUDE.md` / `GEMINI.md` listed in the `docs/PLAN.md` tree. Keep `docs/HANDOVER.md` in the mandatory reading when §2 is rewritten. |
+| E3 | **Bring `AGENTS.md` §3 and `docs/DEVLOG.md` up to date** | T2 and T6 merged (T3 is merged) | §3 records T2 / T3 / T6 / T7 step 1 and ticks the Phase 1.6 follow-up "add `LICENSE` + data attribution + `README.md`"; `DEVLOG.md` has an entry for them. |
+| E4 | **T4 — doc hygiene and skill restructure** (handoff T4) | T1 and T6 merged (it edits the same files; T3 is merged) | `AGENTS.md` §4 links to the skill instead of repeating it; `skills/fabric-adapter` renamed to `skills/project-sydney-fabric` with all paths updated; `core-data-qa` free of project-specific paths; `CLAUDE.md` / `GEMINI.md` listed in the `docs/PLAN.md` tree. Keep `docs/HANDOVER.md` in the mandatory reading when §2 is rewritten. |
 | E5 | **T5 — CI and lint** (handoff T5) | E4 done (avoids reformat conflicts) | New `.github/workflows/ci_tests.yml` on push / PR to `main` only; `pyproject.toml` with ruff config; reformat in a separate commit; tests green. Note: the handoff says Python 3.12 — Spark tests will need a separate Python 3.13 + Java 21 job. |
 | E6 | **`ADR-003` smoke test** | Lead has chosen a Spark environment (§7 D1) | `.devcontainer/` (Python 3.13, Java 21) exists; `pip install -r requirements-dev.txt` and the `ADR-003` §2.4 smoke test pass; output recorded in `ADR-003` §5. |
 | E7 | **T7 step 3 — `src/quality/contracts.py` skeleton** | `ADR-003` accepted and merged | Rule IDs, bounds, merge keys, corridor centroids, `MAX_CORRIDOR_DISTANCE_KM`, T-line pattern, public entry-point signatures; no implementation. |
@@ -141,7 +146,7 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | D1 | Choose the local Spark environment: Docker Desktop (Dev Container), WSL2, or GitHub Codespaces | Blocks E6 → E7 → E8, i.e. all of Phase 2. The workstation has Java 11, no Docker, no WSL. |
 | D2 | Approve or drop the `LL-011` guardrail (on the T1 branch) | If approved, it is merged into the existing "State-Driven Scheduling" rule, not added as a second rule. |
 | D3 | Arrange the cross-model reviews R1 and R2 | Blocks merging T1 and accepting `ADR-003`. |
-| D4 | Merge the branches in §5 | `main` does not yet contain any of the 2026-12-21 work. |
+| D4 | Merge the four branches in §5 | `main` contains T3 and the handover protocol only; T1, T2, T6 and T7 step 1 are still on their branches. |
 
 ---
 
@@ -168,5 +173,6 @@ Task definitions in full: `docs/proposals/2026-12-21-handoff-to-code.md` (`git s
 | 2026-12-21 | [T6 — apply `LL-009` / `LL-010`](worklog/2026-12-21-T6-apply-ll009-ll010-guardrails.md) | Claude Fable 5.2 |
 | 2026-12-21 | [T7 step 1 — `ADR-003`](worklog/2026-12-21-T7-step1-adr-003-engine-layout.md) | Claude Fable 5.2 |
 | 2026-12-21 | [Handover protocol](worklog/2026-12-21-handover-protocol.md) | Claude Fable 5.2 |
+| 2026-12-21 | [Merge of T3 and the handover protocol into `main`](worklog/2026-12-21-merge-T3-handover-into-main.md) | Claude Fable 5.2 |
 
 Earlier phases (0, 1, 1.5, 1.6) predate this protocol; their history is in `docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md` and the ADRs.

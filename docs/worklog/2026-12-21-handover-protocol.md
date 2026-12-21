@@ -4,7 +4,7 @@
 - **Author**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Task source**: Instruction from the project lead on 2026-12-21, after the Session Handoff block was refreshed. In substance: from now on, every part of work ends with a complete, careful record of the steps and the technical detail, so that other AIs can know at any time what was done; and detailed handover instructions and records go into the documents other AIs must read, so that an AI reading them picks up the current progress and reviews or executes accordingly.
 - **Branch / base / commit**: `docs/t3-entry-files-session-handoff` (stacked on `6aacf9c`, the T3 Session Handoff work it replaces in part). Commit SHA: see `git log -- docs/HANDOVER.md` — a record cannot contain the hash of the commit that adds it.
-- **Status**: Diff shown to the lead, who approved the commit and push on 2026-12-21. **Not merged** into `main`. No cross-model review required (docs only), but see section 7: the protocol is untested by a second model.
+- **Status**: Diff shown to the lead, who approved the commit and push on 2026-12-21. Committed as `6646d4c` and **merged into `main`** by fast-forward the same day. No cross-model review required (docs only), but see section 7: the protocol is untested by a second model.
 
 ## 1. Goal and scope
 Turn the lead's instruction into a standing project rule and apply it retroactively to the five tasks done on 2026-12-21. Docs only. Nothing under `.github/workflows/`, `src/`, `tests/` or `data-snapshots` is touched.
@@ -66,7 +66,7 @@ All run on 2026-12-21 with the changes in the working tree, before the diff was 
 
 ## 7. Not verified / known limits
 - **Whether other tools honour the imports** (`@docs/HANDOVER.md` in Claude Code after a reload; `@./docs/HANDOVER.md` in Gemini CLI / Antigravity) was not tested. The fallback is `AGENTS.md` §2, which is plain text.
-- **Until this branch is merged, `main` has none of this.** An agent that starts from `main` sees the old six-item reading list.
+- Resolved on 2026-12-21 (merged at `6646d4c`): until then, `main` had none of this and an agent starting from `main` saw the old six-item reading list. Task branches cut from `d06af87` still do not contain these files.
 - The protocol has not yet been used by a second model; whether the records are sufficient for a real review is unproven until R1 or R2 happens. Reviewers should say in their review record what they had to guess.
 - The records for T1–T7 were written after the fact from the commits and the session; commands are given where they were captured exactly, and described in prose where they were not.
 - `docs/HANDOVER.md` adds roughly 150 lines to what every session loads.
