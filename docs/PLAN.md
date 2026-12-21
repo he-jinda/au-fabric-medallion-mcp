@@ -9,7 +9,7 @@ Core engineering pillars:
 2. **Medallion + Real-World Quarantine Governance**: Strict Bronze → Silver → Gold separation with `silver_quarantine` handling both synthetic weather anomalies (`--inject-anomalies`) and real-world dirty GTFS-R feeds.
 3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), and `dim_station_scd2`.
 4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via `dbt-duckdb` + `deltalake` + `pytest` on Python 3.12 before Microsoft Fabric Pure Python Notebook validation (see `ADR-003`); modular extractors, SQL models, and contracts designed for cross-project reuse.
-5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `fabric-adapter` 20%), Cross-Model Review Gate, AI-reviewable PBIP/TMDL Power BI semantic model, and objective **Gemini vs. Claude Benchmark (`docs/BENCHMARK.md`)**.
+5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `project-sydney-fabric` 20%), Cross-Model Review Gate, AI-reviewable PBIP/TMDL Power BI semantic model, and objective **Gemini vs. Claude Benchmark (`docs/BENCHMARK.md`)**.
 
 ---
 
@@ -32,7 +32,7 @@ Core engineering pillars:
   - **Sydney Trains Static GTFS Timetables (v1, ZIP/CSV)**: `https://api.transport.nsw.gov.au/v1/gtfs/schedule/sydneytrains` (refreshed weekly for stop/route lookup, `UNMATCHED_STOP_ID` validation, `dim_station_scd2`, and Haversine corridor mapping per `ADR-002`)
   - **Live Traffic Hazards (v1, GeoJSON)**: `https://api.transport.nsw.gov.au/v1/live/hazards/incident/open`
 - **60-Day Continuous Daytime Automated Capture Strategy (see `ADR-002` §2.3)**:
-  - GitHub Actions (`scheduled_ingest.yml`) targets **30 Sydney Trains captures daily** (`06:37`, every 30 min `07:07–18:37`, at least hourly `19:07–22:07`, and daily reconciliation at `23:07` AEDT) so peak, midday off-peak (control group), and evening are all sampled. Because GitHub cron delivered only ~67% of a 30-slot schedule (about one run per hour), cron **oversamples at 59 slots/day** and a manifest-driven cadence gate (`src/ingestion/cadence.py`, fail-open) decides per run what is due: Sydney Trains GTFS-R when the last completed capture is `>= 25` min old, Live Traffic Hazards when `>= 45` min old (~hourly); a run with nothing due exits without installing dependencies or committing. Open-Meteo `incremental` **1x daily**; Static GTFS **1x weekly** (Sunday).
+  - GitHub Actions (`scheduled_ingest.yml`) targets **30 Sydney Trains captures daily** (`06:37`, every 30 min `07:07–18:37`, at least hourly `19:07–22:07`, and daily reconciliation at `23:07` AEDT) so peak, midday off-peak (control group), and evening are all sampled. Because GitHub cron delivered only ~67% of a 30-slot schedule (about one run per hour), cron **oversamples at 59 slots/day** and a manifest-driven cadence gate (`src/ingestion/cadence.py`, fail-open) decides per run what is due: Sydney Trains GTFS-R when the last completed capture is `>= 20` min old, Live Traffic Hazards when `>= 45` min old (~hourly); a run with nothing due exits without installing dependencies or committing. Open-Meteo `incremental` **1x daily**; Static GTFS **1x weekly** (Sunday).
   - Compressed **Parquet** snapshots, gzipped raw TfNSW payloads (`_raw_payloads/*.gz` for lossless Bronze replay), and JSON run manifests (`_manifests/*.json` covering `SUCCESS`, `EMPTY`, and `FAILED`) are committed exclusively to the isolated **`data-snapshots`** branch.
   - Daily freshness monitoring (`snapshot_healthcheck.yml`) verifies `data-snapshots` received commits within 24 hours, flags `FAILED` manifests, and reports capture completeness (completed captures vs capture targets).
 - **v2 Extensibility**: `src/ingestion/base_extractor.py` abstracts HTTP retry, rate-limiting, raw archiving, run manifests, and audit metadata injection so **TfNSW Service Alerts (v2, Protobuf)** and **AEMO** market feeds can be added in v2 without altering downstream v1 contracts.
@@ -73,7 +73,7 @@ au-fabric-medallion-mcp/
 │   └── requirements.txt
 ├── skills/
 │   ├── core-data-qa/SKILL.md         # 80% platform-agnostic data engineering SOP
-│   └── fabric-adapter/SKILL.md       # 20% Microsoft Fabric & Power BI SOP
+│   └── project-sydney-fabric/SKILL.md  # 20% Microsoft Fabric & Power BI SOP
 ├── src/                              # Reusable Python engineering toolkit
 │   ├── ingestion/
 │   │   ├── base_extractor.py
@@ -92,10 +92,12 @@ au-fabric-medallion-mcp/
 │   ├── models/{staging,silver,gold}/ # Includes window-function dim_station_scd2.sql
 │   └── tests/                        # Singular per-batch Bronze == Silver + Quarantine tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
-├── tests/                            # test_pipeline.py (ingestion) & test_transform_smoke.py
+├── tests/                            # test_pipeline.py, test_contracts.py & test_transform_smoke.py
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
+├── CLAUDE.md                         # Claude Code entry file (@AGENTS.md + local handover)
+├── GEMINI.md                         # Antigravity / Gemini entry file (@./AGENTS.md)
 ├── LICENSE                           # MIT (code only; third-party data licences are in README.md)
 ├── README.md
 ├── requirements.txt                  # Lean ingestion-only dependencies (scheduled_ingest.yml)
@@ -130,17 +132,17 @@ au-fabric-medallion-mcp/
   - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
 - **Fact Tables**:
   - `fact_weather_hourly` (grain: corridor × hour)
-  - `fact_train_delays` (grain: trip × stop × snapshot, with `is_delayed_gt_5min` flag)
+  - `fact_train_delays` (grain: trip × service_date × stop — latest observed snapshot per `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
   - `fact_traffic_hazards` (grain: hazard event × hour)
 - **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on `(corridor_code, date_key, hour_key)`.
 
 ---
 
 ## 5. Phased Implementation Roadmap (v1)
-- **Phase 1 (Ingestion & 30-Day Snapshot Activation — Priority)**:
+- **Phase 1 (Ingestion & 60-Day Snapshot Activation — Priority)**:
   - Initialise docs skeletons, `.env.example`, and reusable `base_extractor.py`.
-  - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf + Hazards GeoJSON) extractors.
-  - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 30-day data accumulation starts in the background.
+  - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf, Hazards GeoJSON & Static GTFS stops) extractors.
+  - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 60-day data accumulation runs in the background.
 - **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
   - Finalise `ADR-003` (`dbt-duckdb` + `deltalake`), build `src/quality/contracts.py`, and implement Bronze → Silver/Quarantine → Gold/SCD2 (`dbt` SQL + `deltalake` ACID `MERGE`) + frozen `pytest`/`dbt test` acceptance suite.
   - Run **Gemini (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta writes, and record results in `docs/BENCHMARK.md`.

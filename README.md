@@ -55,13 +55,14 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 
 - [`ADR-001`](docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md) — UTC primary keys (Sydney local time is a reporting attribute only) and the isolated `data-snapshots` branch.
 - [`ADR-002`](docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md) — static GTFS, the station → weather-corridor join rule, capture cadence, raw payload replay and run manifests.
+- [`ADR-003`](docs/ADR/ADR-003-transformation-engine-and-fabric-layout.md) — `dbt-duckdb` + `deltalake` transformation stack, Direct Lake `TIMESTAMPTZ` protocol discipline, deterministic window-function SCD2, and Microsoft Fabric / Power BI PBIP/TMDL workspace layout.
 
 ## Current Status
 
 | Phase | Scope | Status |
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
-| 1 – 1.6 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, daily health check | Done — capture running |
+| 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
 | 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | Next |
 | 3 | Read-only MCP QA server, CI, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
@@ -88,7 +89,7 @@ Measured from the run manifests on `data-snapshots` at commit `2a73702` (2026-12
 src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 tests/               pytest suite for the ingestion layer
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
-skills/              AI agent skills: core-data-qa (platform-agnostic), fabric-adapter (Fabric / Power BI)
+skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI)
 fabric/ transform/ mcp_server/ templates/   scaffolds for Phases 2–4
 ```
 
