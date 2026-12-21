@@ -12,6 +12,7 @@ description: Platform-agnostic Data Engineering SOP covering Medallion architect
 - **Idempotency First**: All Silver and Gold writes MUST use `MERGE` (Upsert) on explicit composite business keys. Re-running the same batch multiple times MUST produce zero duplicate rows.
 - **Period-Scoped Identifiers**: Before de-duplicating, merging, or windowing on a source identifier (`ROW_NUMBER`, `MERGE`, `DISTINCT ON`), confirm its uniqueness scope. If it can recur across periods (service days, billing cycles, batches), the partition or key MUST include the period key (e.g., `service_date`). Name metrics by what is actually measured (e.g., `latest_observed_delay`, not `final_delay`, when the value is still a prediction).
 - **Evidence-Based Rule Acceptance**: Any mapping, classification, threshold, or join rule (geographic assignment, bucketing, bounds, fuzzy matching) MUST be executed against real or representative sample data before it is marked Accepted. Record the resulting distribution and named boundary cases (both should-include and should-exclude) in the ADR or PR, and encode those boundary cases as regression tests.
+- **State-Driven Scheduling (Fail-Open)**: Decide whether to run or skip a source from persisted run state (e.g., the last completed run manifest), never from which trigger fired or from wall-clock assumptions about the schedule. If that state cannot be read, fail open and run.
 - **Timezone Discipline**: Store all primary event keys and audit timestamps in **UTC (`*_utc`)**. Preserve local timezone timestamps (`*_local` / `tz_name`) solely for reporting to prevent Daylight Saving Time (DST) overlap failures. When using Python `zoneinfo` for UTC-to-local conversions, always pin `tzdata` in project dependencies so Windows local dev and Linux CI/cloud Spark runtimes produce identical DST transitions.
 - **Repository Hygiene**: Never commit raw data snapshots or local database binaries to `main`. Route automated snapshots to an isolated data branch or external object storage.
 
@@ -23,6 +24,7 @@ description: Platform-agnostic Data Engineering SOP covering Medallion architect
   - Partitioning: `ingestion_date=YYYY-MM-DD`.
   - Mandatory audit columns: `_source_system`, `_ingestion_ts_utc`, `_batch_id`, `_raw_payload_hash`.
   - Rule: Zero business transformations; preserve raw payload for replayability. Compute `_raw_payload_hash` as SHA-256 of the raw API response payload (maximising Parquet dictionary/RLE compression while retaining full provenance), and never silently drop malformed or partial entities during Bronze parsing — emit nullable fields/flags so Silver Quarantine performs 100% of rejection accounting.
+  - Rule: Store each raw payload exactly once per layer — when the raw response is archived as a file, do not also keep a per-row copy of it in the parsed table. Before optimising storage, measure size per column and per file rather than guessing.
 - **Silver Layer (Cleansed, Conformed & Governed)**:
   - Naming: `silver_<business_domain>_<grain>` (decoupled from upstream vendor name).
   - Mandatory governance tables: `silver_quarantine` and `audit_pipeline_runs`.
@@ -59,6 +61,8 @@ Before promoting any pipeline change to Gold or opening a Pull Request, execute 
 
 ### Applied Guardrail Upgrades
 - `[Phase 1 / LL-002]` Pin `tzdata` whenever Python `zoneinfo` is used so Windows local dev and Linux CI/Fabric compute identical IANA DST offsets.
+- `[Phase 1 / LL-003 & LL-004]` Compute `_raw_payload_hash` at raw HTTP response payload level (Parquet dictionary compression + provenance) and preserve partial/malformed entities with nullable fields/flags in Bronze so Silver Quarantine owns 100% of rejection accounting.
 - `[Pre-Phase 2 / LL-007]` Evidence-Based Rule Acceptance — execute mapping/classification/threshold rules on real data, record distribution + boundary cases, encode them as regression tests.
 - `[Pre-Phase 2 / LL-008]` Period-Scoped Identifiers — include the period key when de-duplicating or merging on identifiers that recur across periods; name metrics by what is measured.
-- `[Phase 1 / LL-003 & LL-004]` Compute `_raw_payload_hash` at raw HTTP response payload level (Parquet dictionary compression + provenance) and preserve partial/malformed entities with nullable fields/flags in Bronze so Silver Quarantine owns 100% of rejection accounting.
+- `[Phase 1.6 / LL-009]` Store each raw payload exactly once per layer; measure size per column/file before optimising storage.
+- `[Phase 1.6 / LL-010]` State-Driven Scheduling (Fail-Open) — run/skip decisions come from persisted run state, not trigger identity or wall-clock assumptions.

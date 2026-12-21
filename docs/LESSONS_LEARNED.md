@@ -89,12 +89,19 @@ Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were a
 - **Root Cause**: Phase 1.5 added raw `.gz` archiving for replayability without removing the earlier per-row raw JSON column that served the same purpose; size hypotheses were proposed from intuition rather than measurement.
 - **Fix**: Omit `raw_properties_json` when the raw payload is archived (retain it when archiving is off) and write hazards with ZSTD — `147.7 KB → 16.3 KB` on the same payload, structured columns identical.
 - **Regression Test**: `test_tfnsw_hazards_geojson_extract_archives_raw_gz_and_preserves_dirty_rows` (column absent, ZSTD) and `test_tfnsw_hazards_keeps_raw_properties_when_raw_archive_disabled`.
-- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"Store each raw payload exactly once per layer; before optimising storage, measure size per column/file rather than guessing."* (pending approval)
+- **Target Skill**: Applied to `skills/core-data-qa/SKILL.md` §2 (Bronze layer: raw payload stored once per layer; measure before optimising).
 
 ### [LL-010] Scheduler Slots Are Not Guaranteed — Gate on Stored State, and Beware Unrepresentative Samples
 - **Error / Risk**: On the first scheduled morning GitHub cron ran 4 of 5 slots, ~30 minutes late (gaps 26–55 min). A first design for hourly hazards keyed on the cron string (`:07` runs only) would have left a 2-hour hole whenever a `:07` slot was dropped, and would break silently if the cron text were reformatted. Separately, the storage estimate was measured on a Saturday and understated weekday volumes.
 - **Root Cause**: Treating "which trigger fired" and "nominal slot time" as reliable facts, and extrapolating from a single unrepresentative sample.
 - **Fix**: Hazards cadence is decided from the last completed run manifest (`src/ingestion/cadence.py`, fail-open); analysis uses `snapshot_ts_utc`, never nominal slot times; capture completeness is reported daily; storage estimates carry a weekday factor and a re-measure follow-up.
 - **Regression Test**: `test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot`, `test_cadence_ignores_failed_runs_other_tables_and_corrupt_manifests`, `test_cadence_cli_prints_only_true_or_false`.
-- **Target Skill**: Candidate guardrail for `skills/core-data-qa/SKILL.md` — *"Scheduling decisions (run/skip a source) must be derived from persisted run state, not from trigger identity or wall-clock assumptions, and must fail open."* (pending approval)
+- **Target Skill**: Applied to `skills/core-data-qa/SKILL.md` §1 (State-Driven Scheduling, Fail-Open).
+
+---
+
+## Applied Skill Guardrail Upgrades (Phase 1.6 — Approved & Merged)
+Per `AGENTS.md` Section 5.4, the following 2 platform-agnostic guardrails were approved by the project lead on 2026-12-21 and applied to `skills/core-data-qa/SKILL.md`:
+- [x] **Raw Payload Stored Once; Measure Before Optimising (`LL-009`)**: *"Store each raw payload exactly once per layer; before optimising storage, measure size per column/file rather than guessing."*
+- [x] **State-Driven Scheduling, Fail-Open (`LL-010`)**: *"Scheduling decisions (run/skip a source) must be derived from persisted run state, not from trigger identity or wall-clock assumptions, and must fail open."*
 
