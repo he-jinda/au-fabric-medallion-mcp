@@ -6,7 +6,7 @@
 - **Branch / base / commit**: two places —
   - `docs/t2-license-readme` from `main` @ `d06af87`; commit `263cda2` (3 files, +181)
   - `data-snapshots`: commit `aba5351` on top of `2a73702` (`README.md` only, +38 / −3)
-- **Status**: Both pushed. `docs/t2-license-readme` is **not merged**; no cross-model review is required for it. `aba5351` is live on `data-snapshots`, and the automated capture `324e8e5` (2026-12-20T23:43:45Z) landed on top of it, so the scheduled workflow was not disturbed.
+- **Status**: Both pushed. `docs/t2-license-readme` was **merged into `main`** with merge commit `e6f243d` on 2026-12-21 (see `2026-12-21-merge-T2-T6-into-main.md`); no cross-model review was required for it. `aba5351` is live on `data-snapshots`, and the automated capture `324e8e5` (2026-12-20T23:43:45Z) landed on top of it, so the scheduled workflow was not disturbed.
 
 ## 1. Goal and scope
 The repository is public and republishes third-party data on `data-snapshots`, but had no licence, no attribution and no `README.md`. T2 adds all three. Docs only: nothing under `.github/workflows/`, `src/` or `bronze/` may be touched (handoff working rules 2 and 3).

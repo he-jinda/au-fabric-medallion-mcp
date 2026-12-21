@@ -4,7 +4,7 @@
 - **Author**: Claude Code — Claude Fable 5.2 (`claude-fable-5-2`)
 - **Task source**: `docs/proposals/2026-12-21-handoff-to-code.md` task T6 (the file is on the T1 branch). The project lead approved **both** guardrails on 2026-12-21.
 - **Branch / base / commit**: `docs/t6-apply-ll009-ll010-guardrails` from `main` @ `d06af87`; commit `78d887c` (2 files, +14 / −3)
-- **Status**: Pushed. **Not merged.** No cross-model review required (docs only; the rules were already reviewed as proposals in Phase 1.6).
+- **Status**: **Merged into `main`** with merge commit `a52fb99` on 2026-12-21 (see `2026-12-21-merge-T2-T6-into-main.md`). No cross-model review required (docs only; the rules were already reviewed as proposals in Phase 1.6).
 
 ## 1. Goal and scope
 `LL-009` and `LL-010` in `docs/LESSONS_LEARNED.md` each proposed a guardrail "pending approval". T6 writes the approved rules into `skills/core-data-qa/SKILL.md` and marks the lessons as applied, following the skill-hygiene rule in `AGENTS.md` §5.4 (merge duplicates, prune, do not only append). Docs only.
