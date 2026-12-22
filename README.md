@@ -63,8 +63,8 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | Next |
-| 3 | Read-only MCP QA server, CI, Microsoft Fabric validation | Planned |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — contract and CI done, acceptance tests being frozen |
+| 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
 The authoritative status, guardrails and AI review rules are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); key architectural trade-offs live in [`docs/ADR/`](docs/ADR/).
@@ -85,15 +85,17 @@ Measured from the persisted run manifests on `data-snapshots` at commit `c52156a
 ## Repository Layout
 
 ```text
-.github/workflows/   scheduled_ingest.yml (capture), snapshot_healthcheck.yml (freshness + completeness)
+.github/workflows/   scheduled_ingest.yml (capture), snapshot_healthcheck.yml (freshness + completeness),
+                     ci_tests.yml (lint + tests)
 src/ingestion/       base_extractor.py, cadence.py and one extractor per source
-tests/               pytest suite for the ingestion layer
+src/quality/         contracts.py: Silver rules, bounds, keys and schemas
+tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance) and a small real-data fixture
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI)
 fabric/ transform/ mcp_server/ templates/   scaffolds for Phases 2–4
 ```
 
-Raw data is never committed to `main`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
+Raw captures are never committed to `main`, except a 0.35 MB test fixture in `tests/fixtures/`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
 
 ## Local Commands
 
