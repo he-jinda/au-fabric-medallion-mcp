@@ -3,7 +3,7 @@
 - **Status**: Accepted — *Amended by `ADR-002` (§2.3 capture cadence, §2.6 AEST cadence drift)*
 - **Date**: 2026-12-19
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`)
-- **Related Docs**: `docs/PLAN.md`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`
+- **Related Docs**: `docs/PLAN.md`, `skills/core-data-qa/SKILL.md`, `skills/project-sydney-fabric/SKILL.md`
 
 ---
 

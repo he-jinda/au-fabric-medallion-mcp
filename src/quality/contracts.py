@@ -449,7 +449,8 @@ class BuildSilver(Protocol):
         in which every weather rule matches at least one row. It is for tests on
         a throwaway `lakehouse_root`: the batch is included in `audit_pipeline_runs`
         and the returned `SilverRunResult.batches`, and also contains accepted
-        rows, which reach the Silver table.
+        rows, which reach the Silver table. `_ingestion_ts_utc` of every row is the
+        instant in the batch id (1970-01-01T00:00:00Z).
         """
         ...
 

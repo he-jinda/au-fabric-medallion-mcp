@@ -66,4 +66,5 @@ description: Project-specific Microsoft Fabric (Pure Python Notebook / Delta Lak
 ---
 
 ## 4. Fabric & Domain Technical Notes
+- **v1 Scope Freeze**: Do not add AEMO or TfNSW Service Alerts before v2.
 - Always cast TfNSW Protobuf epoch timestamps (`int64`) explicitly to UTC `TIMESTAMPTZ` before deriving `Australia/Sydney` local columns, and cast SQL numeric literals explicitly to `DOUBLE` when aligning with Parquet `float64` schemas.

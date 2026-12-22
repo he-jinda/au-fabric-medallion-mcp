@@ -3,7 +3,7 @@
 - **Status**: Accepted — *2026-12-21 by the Project Lead, after cross-model review rounds R2, R2b and R2c (`AGENTS.md` §5) and a passing committed smoke suite (§5). Microsoft Fabric / Power BI validation is deferred to Phase 3–4.*
 - **Date**: 2026-12-21
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`) — engine pivot confirmed on 2026-12-21 (supersedes unmerged PySpark v1 draft on `docs/t7-adr-003-engine-layout` @ `5b54244`)
-- **Related Docs**: `docs/PLAN.md`, `docs/BENCHMARK.md`, `docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md`, `skills/fabric-adapter/SKILL.md`
+- **Related Docs**: `docs/PLAN.md`, `docs/BENCHMARK.md`, `docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md`, `skills/project-sydney-fabric/SKILL.md`
 
 ---
 
