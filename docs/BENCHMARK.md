@@ -8,7 +8,8 @@ Evaluate two frontier AI coding agents head-to-head on a realistic, production-g
   - Identical starting commit on `main` (with frozen `src/quality/contracts.py`, pinned `constraints-dev.txt`, and black-box acceptance tests).
   - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `docs/ADR/ADR-001..003`, `skills/core-data-qa/SKILL.md`, `skills/project-sydney-fabric/SKILL.md`).
   - Identical prompt and identical frozen `pytest` + `dbt test` acceptance suite (using a pinned `< 500 KB` fixture from `data-snapshots` including pre- and post-2026-12-19 hazards schemas).
-  - *Fairness disclosure*: `ADR-003` and `tests/test_transform_smoke.py` were authored by Gemini and cross-model reviewed by Claude (R2 / R2b / R2c) prior to opening the benchmark arms; both arms start from the same reviewed contract and pinned dependencies.
+  - *Fairness disclosure*: `ADR-003` and `tests/test_transform_smoke.py` were authored by Gemini and cross-model reviewed by Claude (R2 / R2b / R2c) prior to opening the benchmark arms; both arms start from the same reviewed contract and pinned dependencies. `src/quality/contracts.py` and the normal-case acceptance tests (`tests/test_silver_acceptance.py`) were written by Claude Opus 5.6, which also wrote a throwaway pipeline to check those tests; it is not in the repository and must not be given to either arm. The adversarial tests are written by Gemini.
+  - *Valid result*: the acceptance tests skip while no implementation exists, so an arm's result counts only with zero skipped tests and no edits to the tests, `tests/silver_support.py`, the fixture or the contract.
 - **Git Branches**:
   - `feat/impl-gemini` (Google Antigravity — exact model ID recorded upon run)
   - `feat/impl-claude` (Claude Code — exact model ID recorded upon run)

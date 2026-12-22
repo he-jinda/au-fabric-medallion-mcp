@@ -92,7 +92,7 @@ au-fabric-medallion-mcp/
 │   ├── models/{staging,silver,gold}/ # Includes window-function dim_station_scd2.sql
 │   └── tests/                        # Singular per-batch Bronze == Silver + Quarantine tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
-├── tests/                            # test_pipeline.py, test_contracts.py & test_transform_smoke.py
+├── tests/                            # Ingestion, contract, transform smoke & Silver acceptance tests + real-data fixture
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
@@ -122,7 +122,7 @@ au-fabric-medallion-mcp/
   - Traffic Hazards: `(hazard_id, last_updated_ts_utc)`
 - **Quarantine Routing (Zero Silent Drops)**:
   - **Weather**: Out-of-bounds temperature `[-15.0, 55.0]` °C, humidity `[0, 100]` %, negative precipitation, NULL keys, or batch duplicates (validated via `--inject-anomalies` in CI).
-  - **TfNSW Trains**: NULL keys, `stop_id` unmatched against `raw_tfnsw_static_stops`, `arrival_delay_seconds` outside `[-1800, 21600]`, partial Protobuf decode, or batch duplicates.
+  - **TfNSW Trains**: Trip updates without a stop list (`TRAIN_NO_STOP_TIME_UPDATE`), NULL keys, `stop_id` unmatched against `raw_tfnsw_static_stops`, `arrival_delay_seconds` outside `[-1800, 21600]`, partial Protobuf decode, or batch duplicates.
   - **TfNSW Hazards**: NULL keys, coordinates outside Greater Sydney bounding box (`lat [-34.5, -33.3]`, `lon [150.3, 151.6]`), or batch duplicates.
 
 ### 4.3 Gold Layer (Conformed Star Schema + SCD Type 2)

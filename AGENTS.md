@@ -28,9 +28,10 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Phase 0**: Architecture blueprint (`docs/PLAN.md`), AI governance (`AGENTS.md`, `skills/`, `CLAUDE.md`, `GEMINI.md`), and A/B benchmark rubric (`docs/BENCHMARK.md`).
   - [x] **Phase 1 – 1.7**: Dual Bronze ingestion (Open-Meteo + TfNSW Trains/Hazards/Static GTFS), isolated `data-snapshots` branch with `.gz` replay archives & JSON run manifests, oversampled 59-slot cron with 20-min manifest-driven fail-open cadence gate & alarms, daily freshness/completeness health check, MIT `LICENSE` + `README.md` CC BY 4.0 data attribution, `ADR-001` & `ADR-002`, and `27/27` ingestion `pytest` passing.
   - [x] **Pre-Phase 2 Foundation**: Cross-model review (`R2` / `R2b` / `R2c`) & acceptance of `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL + pinned `constraints-dev.txt` + `tests/test_transform_smoke.py`; `33/33` dev `pytest` passing), and Phase 1.6–2 guardrail upgrades (`LL-009`..`LL-013`, `LL-015`, `LL-018`) integrated into `skills/`.
+  - [x] **Data contract & CI**: `src/quality/contracts.py` with consistency tests, and `ci_tests.yml` (`ruff` + lean and dev `pytest` on push / PR to `main`).
 - **Next Up (Phase 2 – 4)**:
-  - [ ] Merge `src/quality/contracts.py`, build frozen black-box acceptance tests, run Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
-  - [ ] Build strictly read-only `FastMCP` QA server, CI (`pytest` + `ruff` + `dbt build`), Fabric validation, and Power BI PBIP/TMDL interactive report.
+  - [ ] Freeze the black-box acceptance tests (`tests/test_silver_acceptance.py` covers the normal cases; adversarial cases by the other model), run Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
+  - [ ] Build strictly read-only `FastMCP` QA server, add `dbt build` to CI, Fabric validation, and Power BI PBIP/TMDL interactive report.
 
 ---
 
