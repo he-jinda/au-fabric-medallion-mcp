@@ -31,6 +31,7 @@ data/gold/*
 !data/quarantine/.gitkeep
 !data/gold/.gitkeep
 *.parquet
+!tests/fixtures/bronze/**/*.parquet
 *.duckdb
 *.duckdb.wal
 *.db
