@@ -1,0 +1,14 @@
+{
+  "batch_id": "tfnsw_sydney_trains_20261222T020221Z_e656ac54",
+  "error_message": null,
+  "ingestion_date": "2026-12-22",
+  "ingestion_ts_utc": "2026-12-22T02:02:21.217965+00:00",
+  "output_path": "raw_tfnsw_train_trip_updates/ingestion_date=2026-12-22/raw_tfnsw_train_trip_updates_tfnsw_sydney_trains_20261222T020221Z_e656ac54.parquet",
+  "raw_payload_bytes": 230380,
+  "raw_payload_hash": "fdddd6008f9a0750f75e61bdd5595465881f60b94e0a7a92f72de20a5994af9e",
+  "raw_payload_path": "_raw_payloads/raw_tfnsw_train_trip_updates/ingestion_date=2026-12-22/raw_tfnsw_train_trip_updates_tfnsw_sydney_trains_20261222T020221Z_e656ac54.pb.gz",
+  "row_count": 4113,
+  "source_system": "tfnsw_sydney_trains",
+  "status": "SUCCESS",
+  "table_name": "raw_tfnsw_train_trip_updates"
+}
