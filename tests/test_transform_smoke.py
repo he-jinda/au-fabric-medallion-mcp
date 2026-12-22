@@ -323,12 +323,8 @@ def test_quarantine_null_key_batch_replay_is_idempotent(tmp_path: Path) -> None:
     ).to_arrow_table()
 
     q_path = str(tmp_path / "silver_quarantine_delta")
-    pred_b1 = (
-        "source_table = 'raw_tfnsw_train_trip_updates' AND _batch_id = 'B1'"
-    )
-    pred_b2 = (
-        "source_table = 'raw_tfnsw_train_trip_updates' AND _batch_id = 'B2'"
-    )
+    pred_b1 = "source_table = 'raw_tfnsw_train_trip_updates' AND _batch_id = 'B1'"
+    pred_b2 = "source_table = 'raw_tfnsw_train_trip_updates' AND _batch_id = 'B2'"
 
     # Seed empty Delta table with schema, then write B2 once
     deltalake.write_deltalake(q_path, batch_b1.slice(0, 0))
@@ -336,9 +332,7 @@ def test_quarantine_null_key_batch_replay_is_idempotent(tmp_path: Path) -> None:
 
     # Replay B1 (containing NULL stop_id) 3 times — count must stay 3 (2 B1 + 1 B2)
     for _ in range(3):
-        deltalake.write_deltalake(
-            q_path, batch_b1, mode="overwrite", predicate=pred_b1
-        )
+        deltalake.write_deltalake(q_path, batch_b1, mode="overwrite", predicate=pred_b1)
         tbl = deltalake.DeltaTable(q_path).to_pyarrow_table(engine="datafusion")
         assert tbl.num_rows == 3
 
