@@ -6,7 +6,7 @@ Evaluate two frontier AI coding agents head-to-head on a realistic, production-g
 - **Target Deliverable**: Silver cleansing, multi-source Quarantine routing (`silver_quarantine`), `audit_pipeline_runs` logging, and idempotent Delta Lake `MERGE` upsert implemented with **`dbt-duckdb` + `deltalake`** (`transform/models/silver/` + `src/transform/silver_delta_writer.py`, per `ADR-003`).
 - **Controlled Variables**:
   - Identical starting commit on `main` (with frozen `src/quality/contracts.py`, pinned `constraints-dev.txt`, and black-box acceptance tests).
-  - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `docs/ADR/ADR-001..003`, `skills/core-data-qa/SKILL.md`, `skills/fabric-adapter/SKILL.md`).
+  - Identical onboarding context (`AGENTS.md`, `docs/PLAN.md`, `docs/ADR/ADR-001..003`, `skills/core-data-qa/SKILL.md`, `skills/project-sydney-fabric/SKILL.md`).
   - Identical prompt and identical frozen `pytest` + `dbt test` acceptance suite (using a pinned `< 500 KB` fixture from `data-snapshots` including pre- and post-2026-12-19 hazards schemas).
   - *Fairness disclosure*: `ADR-003` and `tests/test_transform_smoke.py` were authored by Gemini and cross-model reviewed by Claude (R2 / R2b / R2c) prior to opening the benchmark arms; both arms start from the same reviewed contract and pinned dependencies.
 - **Git Branches**:
