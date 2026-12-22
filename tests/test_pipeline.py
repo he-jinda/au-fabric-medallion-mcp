@@ -8,7 +8,7 @@ Covers:
 - TfNSW Live Traffic Hazards GeoJSON decoding ([lon, lat] order + dirty records)
 - TfNSW Sydney Trains Static GTFS ZIP parsing (stops + route_line + parent propagation)
 - True Bronze replayability (gzipped raw payload archiving for ephemeral TfNSW feeds)
-- Run manifest observability for SUCCESS, EMPTY, and FAILED runs (without secret leakage)
+- Run manifest observability for SUCCESS, EMPTY, and FAILED runs (no secret leakage)
 - Mandatory Bronze audit columns and ingestion_date=YYYY-MM-DD Parquet layout
 - Manifest-driven cadence gate (hourly hazards, 30-minute trains on oversampled cron)
 """
@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import gzip
 import io
+import itertools
 import json
 import re
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -41,22 +42,16 @@ from src.ingestion.cadence import main as cadence_main
 from src.ingestion.open_meteo_extractor import (
     ARCHIVE_API_URL,
     FORECAST_API_URL,
-    OpenMeteoExtractor,
     SYDNEY_CORRIDORS,
+    OpenMeteoExtractor,
     SydneyCorridor,
 )
-from src.ingestion.tfnsw_hazards_extractor import (
-    TfNSWHazardsExtractor,
-    main as hazards_main,
-)
-from src.ingestion.tfnsw_static_stops_extractor import (
-    TfNSWStaticStopsExtractor,
-    main as static_stops_main,
-)
-from src.ingestion.tfnsw_trains_extractor import (
-    TfNSWTrainsExtractor,
-    main as trains_main,
-)
+from src.ingestion.tfnsw_hazards_extractor import TfNSWHazardsExtractor
+from src.ingestion.tfnsw_hazards_extractor import main as hazards_main
+from src.ingestion.tfnsw_static_stops_extractor import TfNSWStaticStopsExtractor
+from src.ingestion.tfnsw_static_stops_extractor import main as static_stops_main
+from src.ingestion.tfnsw_trains_extractor import TfNSWTrainsExtractor
+from src.ingestion.tfnsw_trains_extractor import main as trains_main
 
 MANDATORY_AUDIT_COLS = {
     "_source_system",
@@ -103,9 +98,7 @@ def _build_sample_gtfs_protobuf() -> bytes:
     stu1.arrival.time = 1760000420
     stu1.departure.delay = 450
     stu1.departure.time = 1760000480
-    stu1.schedule_relationship = (
-        gtfs_realtime_pb2.TripUpdate.StopTimeUpdate.SCHEDULED
-    )
+    stu1.schedule_relationship = gtfs_realtime_pb2.TripUpdate.StopTimeUpdate.SCHEDULED
 
     stu2 = e1.trip_update.stop_time_update.add()
     stu2.stop_sequence = 2
@@ -122,7 +115,7 @@ def _build_sample_gtfs_protobuf() -> bytes:
 
 
 def _build_sample_hazards_geojson() -> bytes:
-    """Create a realistic TfNSW Live Traffic Hazards GeoJSON with valid + dirty features."""
+    """Create a realistic TfNSW Live Traffic Hazards GeoJSON (valid + dirty)."""
     payload = {
         "type": "FeatureCollection",
         "features": [
@@ -180,10 +173,13 @@ def _build_sample_static_gtfs_zip() -> bytes:
         zf.writestr(
             "stops.txt",
             (
-                "stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\n"
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon,"
+                "location_type,parent_station,platform_code\n"
                 "200010,200010,Central Station,-33.8832,151.2067,1,,\n"
-                "200060,200060,Central Station Platform 16,-33.8832,151.2067,0,200010,16\n"
-                "215010,215010,Parramatta Station Platform 1,-33.8174,151.0054,0,,1\n"
+                "200060,200060,Central Station Platform 16,"
+                "-33.8832,151.2067,0,200010,16\n"
+                "215010,215010,Parramatta Station Platform 1,"
+                "-33.8174,151.0054,0,,1\n"
                 "999999,,Unmapped Missing Coord Stop,,,0,,\n"
             ),
         )
@@ -197,11 +193,7 @@ def _build_sample_static_gtfs_zip() -> bytes:
         )
         zf.writestr(
             "trips.txt",
-            (
-                "route_id,service_id,trip_id\n"
-                "NSN_1,WKD,TRIP_T1_A\n"
-                "ESI_4,WKD,TRIP_T4_A\n"
-            ),
+            ("route_id,service_id,trip_id\nNSN_1,WKD,TRIP_T1_A\nESI_4,WKD,TRIP_T4_A\n"),
         )
         zf.writestr(
             "stop_times.txt",
@@ -234,8 +226,8 @@ def test_sanitize_headers_redacts_authorization() -> None:
 
 
 def test_sydney_dst_fallback_preserves_distinct_utc_and_offsets() -> None:
-    ts_aedt = datetime(2026, 4, 4, 15, 0, tzinfo=timezone.utc)
-    ts_aest = datetime(2026, 4, 4, 16, 0, tzinfo=timezone.utc)
+    ts_aedt = datetime(2026, 4, 4, 15, 0, tzinfo=UTC)
+    ts_aest = datetime(2026, 4, 4, 16, 0, tzinfo=UTC)
 
     assert ts_aedt != ts_aest
     assert to_sydney_iso(ts_aedt) == "2026-04-05T02:00:00+11:00"
@@ -421,7 +413,7 @@ def test_tfnsw_trains_http_error_never_leaks_api_key_in_error_or_manifest(
 def test_tfnsw_trains_corrupt_protobuf_raises_value_error(tmp_path: Path) -> None:
     extractor = TfNSWTrainsExtractor(api_key="dummy", output_root=tmp_path)
     with pytest.raises(ValueError, match="Failed to decode GTFS-R Protobuf"):
-        extractor.parse_protobuf(b"\xff\xff\xff\xff\xff", datetime.now(timezone.utc))
+        extractor.parse_protobuf(b"\xff\xff\xff\xff\xff", datetime.now(UTC))
 
 
 # ---------------------------------------------------------------------------
@@ -487,7 +479,7 @@ def test_tfnsw_hazards_geojson_extract_archives_raw_gz_and_preserves_dirty_rows(
     assert dirty_row["latitude"] == pytest.approx(-35.2809)
     assert dirty_row["longitude"] == pytest.approx(149.1300)
 
-    # Raw properties are NOT duplicated into Parquet when the raw .geojson.gz is archived
+    # Raw properties are omitted from Parquet when raw .geojson.gz is archived
     assert "raw_properties_json" not in df.columns
     parquet_meta = pq.ParquetFile(result.output_path).metadata
     assert parquet_meta.row_group(0).column(0).compression == "ZSTD"
@@ -522,7 +514,9 @@ def test_tfnsw_hazards_empty_feed_writes_empty_manifest(
     tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("TFNSW_API_KEY", "test_key_empty")
-    empty_geojson = json.dumps({"type": "FeatureCollection", "features": []}).encode("utf-8")
+    empty_geojson = json.dumps({"type": "FeatureCollection", "features": []}).encode(
+        "utf-8"
+    )
 
     mock_session = MagicMock(spec=requests.Session)
     mock_session.get.return_value = _mock_response(empty_geojson)
@@ -596,8 +590,14 @@ def test_tfnsw_static_stops_extract_parses_routes_and_archives_compact_gz(
     archived_bundle = json.loads(
         gzip.decompress(result.raw_payload_path.read_bytes()).decode("utf-8")
     )
-    assert "stops_txt" in archived_bundle and "Central Station" in archived_bundle["stops_txt"]
-    assert "routes_txt" in archived_bundle and "North Shore" in archived_bundle["routes_txt"]
+    assert (
+        "stops_txt" in archived_bundle
+        and "Central Station" in archived_bundle["stops_txt"]
+    )
+    assert (
+        "routes_txt" in archived_bundle
+        and "North Shore" in archived_bundle["routes_txt"]
+    )
 
     df = pd.read_parquet(result.output_path)
     assert MANDATORY_AUDIT_COLS.issubset(df.columns)
@@ -656,7 +656,9 @@ def _write_manifest(
 ) -> Path:
     partition = bronze_root / "_manifests" / f"ingestion_date={ts_utc:%Y-%m-%d}"
     partition.mkdir(parents=True, exist_ok=True)
-    path = partition / f"{table_name}_batch_{ts_utc:%Y%m%dT%H%M%SZ}_{status.lower()}.json"
+    path = (
+        partition / f"{table_name}_batch_{ts_utc:%Y%m%dT%H%M%SZ}_{status.lower()}.json"
+    )
     path.write_text(
         json.dumps(
             {
@@ -679,7 +681,7 @@ def test_cadence_due_when_no_manifests_exist(tmp_path: Path) -> None:
 def test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot(
     tmp_path: Path,
 ) -> None:
-    last_capture = datetime(2026, 12, 18, 20, 36, tzinfo=timezone.utc)
+    last_capture = datetime(2026, 12, 18, 20, 36, tzinfo=UTC)
     _write_manifest(tmp_path, HAZARDS_TABLE, last_capture, "SUCCESS")
 
     # Next 30-min slot (36 min later): hazards captured recently -> skip
@@ -687,7 +689,7 @@ def test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot(
         tmp_path,
         HAZARDS_TABLE,
         min_interval_minutes=45,
-        now_utc=datetime(2026, 12, 18, 21, 12, tzinfo=timezone.utc),
+        now_utc=datetime(2026, 12, 18, 21, 12, tzinfo=UTC),
     )
     assert due is False
 
@@ -696,7 +698,7 @@ def test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot(
         tmp_path,
         HAZARDS_TABLE,
         min_interval_minutes=45,
-        now_utc=datetime(2026, 12, 18, 22, 7, tzinfo=timezone.utc),
+        now_utc=datetime(2026, 12, 18, 22, 7, tzinfo=UTC),
     )
     assert due is True
 
@@ -704,30 +706,37 @@ def test_cadence_skips_recent_capture_and_self_heals_after_dropped_slot(
 def test_cadence_ignores_failed_runs_other_tables_and_corrupt_manifests(
     tmp_path: Path,
 ) -> None:
-    old_success = datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)
-    recent = datetime(2026, 12, 18, 21, 50, tzinfo=timezone.utc)
-    now = datetime(2026, 12, 18, 22, 0, tzinfo=timezone.utc)
+    old_success = datetime(2026, 12, 18, 20, 0, tzinfo=UTC)
+    recent = datetime(2026, 12, 18, 21, 50, tzinfo=UTC)
+    now = datetime(2026, 12, 18, 22, 0, tzinfo=UTC)
 
     _write_manifest(tmp_path, HAZARDS_TABLE, old_success, "SUCCESS")
     _write_manifest(tmp_path, HAZARDS_TABLE, recent, "FAILED")
     _write_manifest(tmp_path, "raw_tfnsw_train_trip_updates", recent, "SUCCESS")
-    corrupt = tmp_path / "_manifests" / "ingestion_date=2026-12-18" / f"{HAZARDS_TABLE}_corrupt.json"
+    corrupt = (
+        tmp_path
+        / "_manifests"
+        / "ingestion_date=2026-12-18"
+        / f"{HAZARDS_TABLE}_corrupt.json"
+    )
     corrupt.write_text("{not valid json", encoding="utf-8")
 
     assert latest_completed_capture_ts(tmp_path, HAZARDS_TABLE) == old_success
-    due, _ = is_capture_due(tmp_path, HAZARDS_TABLE, min_interval_minutes=45, now_utc=now)
+    due, _ = is_capture_due(
+        tmp_path, HAZARDS_TABLE, min_interval_minutes=45, now_utc=now
+    )
     assert due is True  # a recent FAILED run must never postpone the next attempt
 
 
 def test_cadence_empty_manifest_counts_and_spans_utc_midnight(tmp_path: Path) -> None:
-    before_midnight = datetime(2026, 12, 18, 23, 40, tzinfo=timezone.utc)
+    before_midnight = datetime(2026, 12, 18, 23, 40, tzinfo=UTC)
     _write_manifest(tmp_path, HAZARDS_TABLE, before_midnight, "EMPTY")
 
     due, _ = is_capture_due(
         tmp_path,
         HAZARDS_TABLE,
         min_interval_minutes=45,
-        now_utc=datetime(2026, 12, 19, 0, 10, tzinfo=timezone.utc),
+        now_utc=datetime(2026, 12, 19, 0, 10, tzinfo=UTC),
     )
     assert due is False
 
@@ -759,8 +768,12 @@ TRAINS_TABLE = "raw_tfnsw_train_trip_updates"
 # 20, not 25: see ADR-002 2.3 and LL-013 (cross-model review R1, SF-2).
 TRAINS_MIN_INTERVAL_MINUTES = 20
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEDULED_INGEST_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "scheduled_ingest.yml"
-SNAPSHOT_HEALTHCHECK_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "snapshot_healthcheck.yml"
+SCHEDULED_INGEST_WORKFLOW = (
+    _REPO_ROOT / ".github" / "workflows" / "scheduled_ingest.yml"
+)
+SNAPSHOT_HEALTHCHECK_WORKFLOW = (
+    _REPO_ROOT / ".github" / "workflows" / "snapshot_healthcheck.yml"
+)
 ADR_002 = _REPO_ROOT / "docs" / "ADR" / "ADR-002-static-gtfs-and-corridor-mapping.md"
 
 
@@ -778,7 +791,9 @@ def _simulate_gated_runs(
         )
         if due:
             # The extractor stamps the manifest ~1 minute after the gate ran.
-            _write_manifest(bronze_root, table_name, run_start + timedelta(minutes=1), "SUCCESS")
+            _write_manifest(
+                bronze_root, table_name, run_start + timedelta(minutes=1), "SUCCESS"
+            )
             captured.append(run_start)
     return captured
 
@@ -787,13 +802,15 @@ def test_cadence_trains_gate_turns_15_minute_slots_into_30_minute_captures(
     tmp_path: Path,
 ) -> None:
     # Every oversampled slot delivered on time (20:07 ... 23:52 UTC, 16 runs).
-    first = datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc)
+    first = datetime(2026, 12, 21, 20, 7, tzinfo=UTC)
     runs = [first + timedelta(minutes=15 * i) for i in range(16)]
 
-    captured = _simulate_gated_runs(tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES)
+    captured = _simulate_gated_runs(
+        tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES
+    )
 
     assert captured == runs[::2]  # :07 and :37 capture, :22 and :52 exit cheaply
-    gaps = {(b - a).total_seconds() / 60 for a, b in zip(captured, captured[1:])}
+    gaps = {(b - a).total_seconds() / 60 for a, b in itertools.pairwise(captured)}
     assert gaps == {30.0}
 
 
@@ -803,14 +820,16 @@ def test_cadence_trains_gate_self_heals_within_one_slot_after_dropped_or_late_ru
     # 20:07 delivered; 20:22 delivered 3 min late; 20:37 dropped by the scheduler;
     # 20:52 delivered; then the pattern re-anchors on the delivered runs.
     runs = [
-        datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc),
-        datetime(2026, 12, 21, 20, 25, tzinfo=timezone.utc),  # 17 min after capture
-        datetime(2026, 12, 21, 20, 52, tzinfo=timezone.utc),  # 44 min after capture
-        datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc),  # 14 min after capture
-        datetime(2026, 12, 21, 21, 22, tzinfo=timezone.utc),  # 29 min after capture
+        datetime(2026, 12, 21, 20, 7, tzinfo=UTC),
+        datetime(2026, 12, 21, 20, 25, tzinfo=UTC),  # 17 min after capture
+        datetime(2026, 12, 21, 20, 52, tzinfo=UTC),  # 44 min after capture
+        datetime(2026, 12, 21, 21, 7, tzinfo=UTC),  # 14 min after capture
+        datetime(2026, 12, 21, 21, 22, tzinfo=UTC),  # 29 min after capture
     ]
 
-    captured = _simulate_gated_runs(tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES)
+    captured = _simulate_gated_runs(
+        tmp_path, TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES
+    )
 
     assert captured == [runs[0], runs[2], runs[4]]
 
@@ -821,18 +840,18 @@ def test_cadence_trains_gate_late_slot_captures_instead_of_leaving_a_long_gap(
     # LL-013 (review R1, SF-2). The 20:07 slot starts 6 minutes late; the later
     # slots are on time. The 20:37 slot is then 23 min after the last capture.
     runs = [
-        datetime(2026, 12, 21, 20, 13, tzinfo=timezone.utc),
-        datetime(2026, 12, 21, 20, 22, tzinfo=timezone.utc),  # 8 min after capture
-        datetime(2026, 12, 21, 20, 37, tzinfo=timezone.utc),  # 23 min after capture
-        datetime(2026, 12, 21, 20, 52, tzinfo=timezone.utc),
-        datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc),
+        datetime(2026, 12, 21, 20, 13, tzinfo=UTC),
+        datetime(2026, 12, 21, 20, 22, tzinfo=UTC),  # 8 min after capture
+        datetime(2026, 12, 21, 20, 37, tzinfo=UTC),  # 23 min after capture
+        datetime(2026, 12, 21, 20, 52, tzinfo=UTC),
+        datetime(2026, 12, 21, 21, 7, tzinfo=UTC),
     ]
 
     captured = _simulate_gated_runs(
         tmp_path / "interval_20", TRAINS_TABLE, runs, TRAINS_MIN_INTERVAL_MINUTES
     )
     assert captured == [runs[0], runs[2], runs[4]]
-    gaps = [(b - a).total_seconds() / 60 for a, b in zip(captured, captured[1:])]
+    gaps = [(b - a).total_seconds() / 60 for a, b in itertools.pairwise(captured)]
     assert max(gaps) <= 30
 
     # The interval first proposed (25 min) skips the 20:37 slot and leaves 39 min.
@@ -849,11 +868,11 @@ def test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence(
     # first 3 days (22:07:27 -> 22:34:06 = 26.6 min). The gate may only remove
     # surplus oversampled runs, never a run the old 30-slot schedule delivered.
     delivered = [
-        datetime(2026, 12, 18, 20, 37, 26, tzinfo=timezone.utc),
-        datetime(2026, 12, 18, 21, 13, 10, tzinfo=timezone.utc),
-        datetime(2026, 12, 18, 22, 7, 27, tzinfo=timezone.utc),
-        datetime(2026, 12, 18, 22, 34, 6, tzinfo=timezone.utc),
-        datetime(2026, 12, 18, 23, 18, 14, tzinfo=timezone.utc),
+        datetime(2026, 12, 18, 20, 37, 26, tzinfo=UTC),
+        datetime(2026, 12, 18, 21, 13, 10, tzinfo=UTC),
+        datetime(2026, 12, 18, 22, 7, 27, tzinfo=UTC),
+        datetime(2026, 12, 18, 22, 34, 6, tzinfo=UTC),
+        datetime(2026, 12, 18, 23, 18, 14, tzinfo=UTC),
     ]
 
     for capture_ts in delivered:
@@ -871,11 +890,13 @@ def test_cadence_trains_gate_never_skips_runs_at_the_measured_delivered_cadence(
 
 
 def test_cadence_gates_trains_and_hazards_independently(tmp_path: Path) -> None:
-    now = datetime(2026, 12, 21, 21, 7, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 21, 21, 7, tzinfo=UTC)
     _write_manifest(tmp_path, TRAINS_TABLE, now - timedelta(minutes=15), "SUCCESS")
     _write_manifest(tmp_path, HAZARDS_TABLE, now - timedelta(minutes=59), "SUCCESS")
 
-    trains_due, _ = is_capture_due(tmp_path, TRAINS_TABLE, TRAINS_MIN_INTERVAL_MINUTES, now)
+    trains_due, _ = is_capture_due(
+        tmp_path, TRAINS_TABLE, TRAINS_MIN_INTERVAL_MINUTES, now
+    )
     hazards_due, _ = is_capture_due(tmp_path, HAZARDS_TABLE, 45, now)
 
     assert trains_due is False  # surplus oversampled slot for trains ...
@@ -909,7 +930,9 @@ def test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot() -> None:
     assert len(slots) == 59
 
     # Open-Meteo incremental and Sunday static GTFS are gated on this exact string.
-    reconcile = re.search(r'^\s*RECONCILE_CRON: "([^"]+)"\s*$', workflow, flags=re.MULTILINE)
+    reconcile = re.search(
+        r'^\s*RECONCILE_CRON: "([^"]+)"\s*$', workflow, flags=re.MULTILINE
+    )
     assert reconcile is not None
     assert reconcile.group(1) == crons[-1] == "7 12 * * *"
     assert workflow.count('"7 12 * * *"') == 2  # schedule entry + RECONCILE_CRON only
@@ -918,7 +941,7 @@ def test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot() -> None:
     # and the trains gate interval sits between one and two slot widths.
     window = sorted((s - (19 * 60 + 37)) % 1440 for s in slots)
     daytime = [s for s in window if s <= (7 * 60 + 52 - (19 * 60 + 37)) % 1440]
-    assert {b - a for a, b in zip(daytime, daytime[1:])} == {15}
+    assert {b - a for a, b in itertools.pairwise(daytime)} == {15}
     interval = re.search(r'TRAINS_MIN_INTERVAL_MINUTES: "(\d+)"', workflow)
     assert interval is not None
     assert 15 < int(interval.group(1)) == TRAINS_MIN_INTERVAL_MINUTES < 30
@@ -928,13 +951,18 @@ def test_scheduled_ingest_cron_oversamples_and_matches_reconcile_slot() -> None:
 
     # Fail-open contract (review R1, N-3): every step behind the gate runs unless
     # the gate said an explicit 'false'; a missing output must never skip it.
-    gated = re.findall(r"^\s*if: (steps\.gate\.outputs\.any_due.*)$", workflow, flags=re.MULTILINE)
+    gated = re.findall(
+        r"^\s*if: (steps\.gate\.outputs\.any_due.*)$", workflow, flags=re.MULTILINE
+    )
     assert len(gated) == 6
-    assert all(cond.startswith("steps.gate.outputs.any_due != 'false'") for cond in gated)
+    assert all(
+        cond.startswith("steps.gate.outputs.any_due != 'false'") for cond in gated
+    )
     assert "any_due == " not in workflow
     # A skipped run must not fail the job ('' != '0' would be true on its own).
     assert gated[-1] == (
-        "steps.gate.outputs.any_due != 'false' && steps.extract.outputs.any_failed != '0'"
+        "steps.gate.outputs.any_due != 'false' "
+        "&& steps.extract.outputs.any_failed != '0'"
     )
 
     # LL-014: the decision record states the same interval as the workflow.
@@ -952,13 +980,17 @@ def test_workflows_alert_when_the_cadence_gate_fails_open() -> None:
     assert "::warning::Cadence gate failed open" in workflow
     assert "|| echo true" not in workflow  # the silent fallback is gone
     # ... and the phrases grepped for are the ones cadence.py actually emits.
-    cadence_source = (_REPO_ROOT / "src" / "ingestion" / "cadence.py").read_text(encoding="utf-8")
+    cadence_source = (_REPO_ROOT / "src" / "ingestion" / "cadence.py").read_text(
+        encoding="utf-8"
+    )
     assert "fail-open: could not inspect manifests" in cadence_source
     assert "no completed capture found" in cadence_source
 
     # 2. A failed gate step (hidden by continue-on-error) raises a warning.
     assert "if: steps.gate.outcome == 'failure'" in workflow
-    assert workflow.index("id: gate") < workflow.index("steps.gate.outcome == 'failure'")
+    assert workflow.index("id: gate") < workflow.index(
+        "steps.gate.outcome == 'failure'"
+    )
 
     # 3. The daily healthcheck has an upper bound as well as a lower bound, set
     #    between normal operation (<= ~150%) and a stuck-open gate (59/30 = 197%).
