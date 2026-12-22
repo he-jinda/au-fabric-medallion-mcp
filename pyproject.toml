@@ -1,0 +1,22 @@
+[project]
+name = "au-fabric-medallion-mcp"
+version = "0.1.0"
+description = "Sydney Weather & Transport Delay Lakehouse (dbt-duckdb, Delta Lake, Microsoft Fabric & Power BI)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { file = "LICENSE" }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# src/ingestion/ is frozen during the live 60-day snapshot capture window;
+# keep bug/flake8/bugbear checks active while deferring stylistic rewrites.
+"src/ingestion/*.py" = ["E501", "I001", "RUF100", "UP017", "UP035"]
+
+[tool.ruff.format]
+exclude = ["src/ingestion/*.py"]

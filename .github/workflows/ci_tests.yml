@@ -1,0 +1,56 @@
+name: CI Tests, Data Contracts & Ruff Lint
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-lint:
+    name: Python 3.12 (Lean Ingestion + dbt-duckdb / Delta Lake + Ruff)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            constraints-dev.txt
+
+      - name: Verify lean ingestion environment (scheduled_ingest.yml parity)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip check
+          pytest -v
+
+      - name: Install pinned transform & lint dependencies (ADR-003)
+        run: |
+          pip install -r requirements-dev.txt -c constraints-dev.txt
+          pip check
+
+      - name: Lint and check formatting with Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Run full test suite including dbt-duckdb & Delta Lake smoke guardrails
+        run: |
+          pytest -v -W error::DeprecationWarning
