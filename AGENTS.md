@@ -30,7 +30,8 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Pre-Phase 2 Foundation**: Cross-model review (`R2` / `R2b` / `R2c`) & acceptance of `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL + pinned `constraints-dev.txt` + `tests/test_transform_smoke.py`; `33/33` dev `pytest` passing), and Phase 1.6–2 guardrail upgrades (`LL-009`..`LL-013`, `LL-015`, `LL-018`) integrated into `skills/`.
   - [x] **Data contract & CI**: `src/quality/contracts.py` with consistency tests, and `ci_tests.yml` (`ruff` + lean and dev `pytest` on push / PR to `main`).
 - **Next Up (Phase 2 – 4)**:
-  - [ ] Freeze the black-box acceptance tests (`tests/test_silver_acceptance.py` covers the normal cases; adversarial cases by the other model), run Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
+  - [x] **Black-box acceptance tests frozen**: `tests/test_silver_acceptance.py` (normal cases) and `tests/test_silver_adversarial.py` (adversarial cases), each reviewed by the other model.
+  - [ ] Run Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
   - [ ] Build strictly read-only `FastMCP` QA server, add `dbt build` to CI, Fabric validation, and Power BI PBIP/TMDL interactive report.
 
 ---

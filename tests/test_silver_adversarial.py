@@ -610,6 +610,15 @@ def test_train_rule_matrix(
     assert found == ([(expected,)] if expected else [])
 
 
+def test_accepted_rows_of_the_train_matrix_reach_silver(
+    train_matrix_run: Lakehouse,
+) -> None:
+    """Absence from quarantine is not enough: a silent drop looks the same."""
+    accepted = [row["trip_id"] for _, row, rule in TRAIN_MATRIX if rule is None]
+    found = train_matrix_run.rows(f"SELECT trip_id FROM {c.SILVER_TRAINS}")
+    assert sorted(found) == sorted((trip_id,) for trip_id in accepted)
+
+
 def test_weather_and_hazard_rule_precedence_and_extra_bounds(tmp_path: Path) -> None:
     """Verify multi-violation precedence plus remaining hazard/weather boundaries."""
     bronze = tmp_path / "bronze"
@@ -718,10 +727,10 @@ def test_weather_and_hazard_rule_precedence_and_extra_bounds(tmp_path: Path) -> 
     )
     assert fc == [(False,), (True,)]
 
-    # Middle valid copy won for TRIPLE
+    # Only the valid corner and the middle valid copy of TRIPLE reach Silver
     assert run.rows(
-        f"SELECT headline FROM {c.SILVER_HAZARDS} WHERE hazard_id = 'TRIPLE'"
-    ) == [("second",)]
+        f"SELECT hazard_id, headline FROM {c.SILVER_HAZARDS} ORDER BY hazard_id"
+    ) == [("NW_CORNER", "CRASH Parramatta Road"), ("TRIPLE", "second")]
 
 
 # ---------------------------------------------------------------------------

@@ -63,7 +63,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — contract and CI done, acceptance tests being frozen |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — contract, CI and frozen acceptance tests done; benchmark next |
 | 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
