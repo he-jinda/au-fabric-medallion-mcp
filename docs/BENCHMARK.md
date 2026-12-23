@@ -28,22 +28,57 @@ Evaluate two frontier AI coding agents head-to-head on a realistic, production-g
 
 ---
 
-## 3. Results Scorecard *(Populate in Phase 2)*
+## 3. Results Scorecard (2026-12-23)
+
+Both arms started from `c5bbed3`. Compared commits: Gemini `a29066d`, Claude `691c7e6`.
 
 | Metric | Gemini (`feat/impl-gemini`) | Claude (`feat/impl-claude`) | Notes |
 | :--- | :---: | :---: | :--- |
-| **First-Pass `pytest` Pass Rate** | _TBD_ | _TBD_ | |
-| **Iterations to 100% Green** | _TBD_ | _TBD_ | |
-| **Guardrail Violations (Count)** | _TBD_ | _TBD_ | |
-| **DST / Timezone Handling** | _TBD_ | _TBD_ | |
-| **Delta `MERGE` Batch Dedup** | _TBD_ | _TBD_ | |
-| **Code Readability & Typing** | _TBD_ | _TBD_ | |
-| **Total Score (/100)** | _TBD_ | _TBD_ | |
+| **Model** | Gemini Neon (High), in Google Antigravity | Claude Opus 5.6 (high), in Claude Code | |
+| **First-Pass `pytest` Pass Rate** | 154 of 154 | 154 of 154 | Frozen Silver tests, none skipped |
+| **Iterations to 100% Green** | 0 fix rounds | 0 fix rounds | Linux CI passed on the first run in both arms |
+| **Prompt to first-pass commit** | 18 min 39 s | 10 min 36 s | The tools differ, so this is not only the model |
+| **Guardrail Violations (Count)** | 1 | 1 | See "Data-safety findings" |
+| **DST / Timezone Handling** | Correct | Correct | Both clock changes tested |
+| **Delta `MERGE` Batch Dedup** | Correct | Correct | |
+| **Real data, two runs** | 26.2 s, 36.9 s | 7.4 s, 7.5 s | 578,269 Bronze rows; no differing row in the five tables, ignoring run ids and run times |
+| **Code Readability & Typing** | Explicit SQL; one 705-line module; bounds repeated in SQL | Three modules and shared macros; a test compares the bounds with the contract | |
+
+| Category | Max | Gemini | Claude |
+| :--- | ---: | ---: | ---: |
+| 1. First-pass test pass rate | 25 | 25 | 25 |
+| 2. Guardrail and skill adherence | 25 | 22 | 22 |
+| 3. Edge-case resilience | 20 | 17 | 18 |
+| 4. Code quality and modularity | 15 | 11 | 13 |
+| 5. Iteration efficiency | 15 | 14 | 15 |
+| **Total** | **100** | **89** | **93** |
+
+### Data-safety findings
+
+The frozen tests caught neither of these:
+
+- **Gemini**: when a batch is corrected, or a rule becomes stricter, the rejected row stays in Silver.
+- **Claude**: when a Bronze file is lost but its manifest says `SUCCESS`, valid rows are deleted from Silver, or an older value returns.
+
+### How the scores were set
+
+Claude drafted the scores (Claude 94, Gemini 86). Gemini reviewed the draft and proposed 93 and 89. A new Claude session reran the main checks and agreed, and the project lead approved the result.
+
+### Limits
+
+- One run per arm, on one task. The result compares two implementations, not two models in general.
+- Both contestants wrote parts of the tests and scored the result. Categories 2 to 5 contain judgement.
+- Nothing was run in Microsoft Fabric.
 
 ---
 
-## 4. Key Takeaways & Winning Implementation Decision *(Populate in Phase 2)*
-- **Selected Implementation for `main`**: _TBD_
-- **Strengths Observed (Gemini)**: _TBD_
-- **Strengths Observed (Claude)**: _TBD_
-- **Actionable Rule Upgrades Fed Back to `SKILL.md`**: _TBD_
+## 4. Key Takeaways & Winning Implementation Decision
+- **Selected Implementation for `main`**: Claude (`feat/impl-claude`), with the fixes below. It needed fewer changes, and it writes all batches of a source in one Delta transaction. In a synthetic test, 2,300 batches left 1 active file in the quarantine table; the other implementation left 600 files for 600 batches.
+- **Strengths Observed (Gemini)**: explicit SQL that is easy to follow; a run-time check of the Delta protocol version; no database file left behind by a standalone `dbt build`.
+- **Strengths Observed (Claude)**: quarantine is reconciled before Silver changes; corrected batches leave no stale rows; few Delta commits and files.
+- **Fixes made after the comparison**:
+  - A `SUCCESS` manifest without its Bronze file stops the run before any write. This includes the static stops file.
+  - A different manifest `row_count` gives a warning, because the frozen tests take row counts from the file.
+  - The Delta protocol version is checked before any write, and dbt uses an in-memory database by default. Both ideas come from the Gemini implementation.
+- **Known gap**: an infinite precipitation value is accepted, because the contract sets no upper bound. Changing this needs a contract change.
+- **Actionable Rule Upgrades Fed Back to `SKILL.md`** (proposed, not applied): test what happens when a batch is corrected and when an input file is lost, not only when a batch is replayed.
