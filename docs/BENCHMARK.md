@@ -42,7 +42,7 @@ Both arms started from `c5bbed3`. Compared commits: Gemini `a29066d`, Claude `69
 | **DST / Timezone Handling** | Correct | Correct | Both clock changes tested |
 | **Delta `MERGE` Batch Dedup** | Correct | Correct | |
 | **Real data, two runs** | 26.2 s, 36.9 s | 7.4 s, 7.5 s | 578,269 Bronze rows; no differing row in the five tables, ignoring run ids and run times |
-| **Code Readability & Typing** | Explicit SQL; one 705-line module; bounds repeated in SQL | Three modules and shared macros; a test compares the bounds with the contract | |
+| **Code Readability & Typing** | Explicit SQL; one 705-line module; bounds repeated in SQL | Three modules; a test compares the bounds with the contract; the shared macros are harder to follow | |
 
 | Category | Max | Gemini | Claude |
 | :--- | ---: | ---: | ---: |

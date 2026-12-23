@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import subprocess
+import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -382,6 +385,7 @@ def test_lost_bronze_file_raises_and_keeps_silver(tmp_path: Path) -> None:
         ),
         (c.RAW_STATIC_STOPS, write_batch(bronze, c.RAW_STATIC_STOPS, [{}])),
         (c.RAW_TRAINS, write_batch(bronze, c.RAW_TRAINS, [{}])),
+        (c.RAW_HAZARDS, write_batch(bronze, c.RAW_HAZARDS, [{}])),
     ]
     for table, batch in batches:
         write_manifest(bronze, table, batch, "SUCCESS", row_count=1)
@@ -395,7 +399,7 @@ def test_lost_bronze_file_raises_and_keeps_silver(tmp_path: Path) -> None:
 
     before = versions()
 
-    for table, batch in (batches[1], batches[2]):
+    for table, batch in batches[1:]:  # one lost file in each source table
         [path] = (bronze / table).rglob(f"*{batch}.parquet")
         content = path.read_bytes()
         path.unlink()
@@ -405,6 +409,7 @@ def test_lost_bronze_file_raises_and_keeps_silver(tmp_path: Path) -> None:
         path.write_bytes(content)
     assert [r["temperature_2m"] for r in read(lake, c.SILVER_WEATHER)] == [25.0]
     assert len(read(lake, c.SILVER_TRAINS)) == 1
+    assert len(read(lake, c.SILVER_HAZARDS)) == 1
 
 
 def test_unreadable_delta_protocol_raises_before_any_write(tmp_path: Path) -> None:
@@ -421,9 +426,34 @@ def test_unreadable_delta_protocol_raises_before_any_write(tmp_path: Path) -> No
     assert [path.name for path in lake.iterdir()] == [c.AUDIT_PIPELINE_RUNS]
 
 
-def test_dbt_on_its_own_leaves_no_database_file() -> None:
-    profiles = (writer.DBT_PROJECT_DIR / "profiles.yml").read_text(encoding="utf-8")
-    assert "env_var('SILVER_DUCKDB_PATH', ':memory:')" in profiles
+def test_dbt_on_its_own_leaves_no_database_file(tmp_path: Path) -> None:
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "SILVER_DUCKDB_PATH"}
+    command = [
+        sys.executable,
+        "-m",
+        "dbt.cli.main",
+        "build",
+        f"--project-dir={writer.DBT_PROJECT_DIR}",
+        f"--profiles-dir={writer.DBT_PROJECT_DIR}",
+        f"--target-path={tmp_path / 'target'}",
+        f"--log-path={tmp_path / 'logs'}",
+        f"--vars={json.dumps({'bronze_root': FIXTURE.as_posix()})}",
+        "--no-version-check",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=cwd,
+        env=env | {"PYTHONUTF8": "1"},
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert list(cwd.iterdir()) == []
+    assert list(tmp_path.rglob("*.duckdb")) == []
 
 
 # --- Batch discovery ----------------------------------------------------------
