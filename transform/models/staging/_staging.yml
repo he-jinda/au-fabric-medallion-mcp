@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: stg_weather_hourly
+    description: Bronze weather rows, typed, with their position in the file.
+  - name: stg_train_trip_updates
+    description: Bronze train rows, typed, with their position in the file.
+  - name: stg_traffic_hazards
+    description: Bronze hazard rows, typed, with their position in the file.
+  - name: stg_static_stop_ids
+    description: Distinct stop_id values over all static GTFS captures.
+    columns:
+      - name: stop_id
+        data_tests: [unique, not_null]
+  - name: stg_weather_hourly_validated
+    description: Every weather row with `rule_failed`, NULL when accepted.
+  - name: stg_train_trip_updates_validated
+    description: Every train row with `rule_failed`, NULL when accepted.
+  - name: stg_traffic_hazards_validated
+    description: Every hazard row with `rule_failed`, NULL when accepted.

@@ -1,0 +1,119 @@
+version: 2
+
+models:
+  - name: silver_weather_hourly
+    description: Accepted hourly weather, one row per corridor and hour.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [corridor_code, event_ts_utc]
+    columns:
+      - name: corridor_code
+        data_tests: [not_null]
+      - name: event_ts_utc
+        data_tests: [not_null]
+      - name: event_ts_sydney
+        data_tests: [not_null]
+      - name: api_mode
+        data_tests: [not_null]
+      - name: is_forecast
+        data_tests: [not_null]
+      - name: _source_system
+        data_tests: [not_null]
+      - name: _ingestion_ts_utc
+        data_tests: [not_null]
+      - name: _batch_id
+        data_tests: [not_null]
+      - name: _raw_payload_hash
+        data_tests: [not_null]
+  - name: silver_train_delays
+    description: Accepted train stop updates, one row per trip, stop and snapshot.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [trip_id, stop_id, snapshot_ts_utc]
+    columns:
+      - name: trip_id
+        data_tests: [not_null]
+      - name: stop_id
+        data_tests: [not_null]
+      - name: snapshot_ts_utc
+        data_tests: [not_null]
+      - name: event_ts_sydney
+        data_tests: [not_null]
+      - name: service_date
+        data_tests: [not_null]
+      - name: _source_system
+        data_tests: [not_null]
+      - name: _ingestion_ts_utc
+        data_tests: [not_null]
+      - name: _batch_id
+        data_tests: [not_null]
+      - name: _raw_payload_hash
+        data_tests: [not_null]
+  - name: silver_traffic_hazards
+    description: Accepted Greater Sydney road hazards, one row per hazard and update.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [hazard_id, last_updated_ts_utc]
+    columns:
+      - name: hazard_id
+        data_tests: [not_null]
+      - name: last_updated_ts_utc
+        data_tests: [not_null]
+      - name: event_ts_sydney
+        data_tests: [not_null]
+      - name: latitude
+        data_tests: [not_null]
+      - name: longitude
+        data_tests: [not_null]
+      - name: _source_system
+        data_tests: [not_null]
+      - name: _ingestion_ts_utc
+        data_tests: [not_null]
+      - name: _batch_id
+        data_tests: [not_null]
+      - name: _raw_payload_hash
+        data_tests: [not_null]
+  - name: silver_quarantine
+    description: Every rejected Bronze row, with the first rule it failed.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [source_table, _batch_id, bronze_row_number]
+    columns:
+      - name: source_table
+        data_tests: [not_null]
+      - name: _batch_id
+        data_tests: [not_null]
+      - name: bronze_row_number
+        data_tests: [not_null]
+      - name: rule_failed
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - WEATHER_NULL_KEY
+                  - TEMP_OUT_OF_BOUNDS
+                  - HUMIDITY_OUT_OF_BOUNDS
+                  - NEGATIVE_PRECIPITATION
+                  - WEATHER_DUPLICATE_IN_BATCH
+                  - TRAIN_NO_STOP_TIME_UPDATE
+                  - PROTOBUF_DECODE_PARTIAL
+                  - TRAIN_NULL_KEY
+                  - UNMATCHED_STOP_ID
+                  - DELAY_OUT_OF_BOUNDS
+                  - TRAIN_DUPLICATE_IN_BATCH
+                  - HAZARD_NULL_KEY
+                  - INVALID_SYDNEY_COORDS
+                  - HAZARD_DUPLICATE_IN_BATCH
+      - name: raw_payload_json
+        data_tests: [not_null]
+      - name: _raw_payload_hash
+        data_tests: [not_null]
+      - name: _ingestion_ts_utc
+        data_tests: [not_null]
+      - name: quarantined_ts_utc
+        data_tests: [not_null]

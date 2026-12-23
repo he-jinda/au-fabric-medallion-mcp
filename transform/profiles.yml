@@ -1,0 +1,10 @@
+# The DuckDB file is disposable compute, rebuilt from Bronze on every run.
+silver_medallion:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('SILVER_DUCKDB_PATH', 'silver_medallion.duckdb') }}"
+      threads: 4
+      settings:
+        TimeZone: UTC

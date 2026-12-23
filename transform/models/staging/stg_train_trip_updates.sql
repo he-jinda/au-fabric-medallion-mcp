@@ -1,0 +1,18 @@
+{{ bronze_rows("raw_tfnsw_train_trip_updates", {
+    "trip_id": "VARCHAR",
+    "stop_id": "VARCHAR",
+    "snapshot_ts_utc": "TIMESTAMP WITH TIME ZONE",
+    "route_id": "VARCHAR",
+    "trip_schedule_relationship": "VARCHAR",
+    "stop_schedule_relationship": "VARCHAR",
+    "stop_sequence": "BIGINT",
+    "arrival_delay_seconds": "BIGINT",
+    "arrival_time_utc": "TIMESTAMP WITH TIME ZONE",
+    "departure_delay_seconds": "BIGINT",
+    "departure_time_utc": "TIMESTAMP WITH TIME ZONE",
+    "is_partial_decode": "BOOLEAN",
+    "_source_system": "VARCHAR",
+    "_ingestion_ts_utc": "TIMESTAMP WITH TIME ZONE",
+    "_batch_id": "VARCHAR",
+    "_raw_payload_hash": "VARCHAR",
+}) }}

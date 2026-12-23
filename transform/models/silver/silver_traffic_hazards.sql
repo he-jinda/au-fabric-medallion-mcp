@@ -1,0 +1,20 @@
+SELECT
+    hazard_id,
+    last_updated_ts_utc,
+    {{ sydney_iso("last_updated_ts_utc") }} AS event_ts_sydney,
+    created_ts_utc,
+    headline,
+    main_category,
+    display_name,
+    is_major,
+    ended,
+    road_name,
+    suburb,
+    region,
+    latitude,
+    longitude,
+    _source_system,
+    _ingestion_ts_utc,
+    _batch_id,
+    _raw_payload_hash
+FROM ({{ latest_accepted(ref("stg_traffic_hazards_validated"), ["hazard_id", "last_updated_ts_utc"]) }})

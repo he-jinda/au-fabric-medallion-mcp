@@ -1,0 +1,35 @@
+name: silver_medallion
+version: "1.0.0"
+config-version: 2
+profile: silver_medallion
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: ["target", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  silver_medallion:
+    staging:
+      +materialized: view
+    silver:
+      +materialized: table
+
+# `bronze_root` has no default on purpose: pass it at run time, for example
+#   dbt build --vars '{"bronze_root": "<absolute path>"}'
+#
+# The bounds repeat src/quality/contracts.py, which is the source of truth;
+# tests/test_impl_silver.py fails when the two differ. `null` leaves a side open.
+vars:
+  extra_bronze_root: null
+  reporting_timezone: Australia/Sydney
+  temperature_c: {lower: -15.0, upper: 55.0}
+  humidity_pct: {lower: 0.0, upper: 100.0}
+  precipitation_mm: {lower: 0.0, upper: null}
+  arrival_delay_seconds: {lower: -1800, upper: 21600}
+  sydney_latitude: {lower: -34.5, upper: -33.3}
+  sydney_longitude: {lower: 150.3, upper: 151.6}
