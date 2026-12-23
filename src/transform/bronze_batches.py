@@ -47,6 +47,8 @@ def find_batches(bronze_roots: Iterable[Path], source_table: str) -> list[Bronze
     row_counts: dict[str, int] = {}
     for root in bronze_roots:
         for batch_id, status, row_count in _manifests(root, source_table):
+            if batch_id in statuses:
+                raise ValueError(f"Batch {batch_id} has more than one manifest")
             statuses[batch_id] = status
             manifest_rows[batch_id] = row_count
         for path in sorted((root / source_table).rglob("*.parquet")):
@@ -88,6 +90,8 @@ def _manifests(root: Path, source_table: str) -> Iterator[tuple[str, str, int | 
     """Yield (batch id, status, row count) for each run manifest of the source."""
     for path in sorted((root / "_manifests").rglob("*.json")):
         manifest = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError(f"Manifest {path} is not a JSON object")
         if manifest.get("table_name") != source_table:
             continue
         status = manifest.get("status")

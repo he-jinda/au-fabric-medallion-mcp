@@ -40,8 +40,8 @@ flowchart LR
     HZ --> GA
     ST --> GA
     GA --> BR
-    BR -.-> SV
-    BR -.-> QR
+    BR --> SV
+    BR --> QR
     SV -.-> GD
     GD -.-> FB
     FB -.-> PBI
@@ -63,7 +63,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — contract, CI and frozen acceptance tests done; benchmark next |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — Bronze → Silver / quarantine done ([benchmark results](docs/BENCHMARK.md)); Gold next |
 | 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
@@ -89,10 +89,12 @@ Measured from the persisted run manifests on `data-snapshots` at commit `c52156a
                      ci_tests.yml (lint + tests)
 src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 src/quality/         contracts.py: Silver rules, bounds, keys and schemas
+src/transform/       builds the Silver, quarantine and audit Delta tables
+transform/           dbt-duckdb project: staging and Silver models and tests (Gold is next)
 tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance) and a small real-data fixture
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
-skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI)
-fabric/ transform/ mcp_server/ templates/   scaffolds for Phases 2–4
+skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
+fabric/ mcp_server/ templates/   scaffolds for Phases 3–4
 ```
 
 Raw captures are never committed to `main`, except a 0.35 MB test fixture in `tests/fixtures/`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
@@ -116,6 +118,16 @@ python -m src.ingestion.open_meteo_extractor --mode backfill --years 3
 python -m src.ingestion.tfnsw_trains_extractor
 python -m src.ingestion.tfnsw_hazards_extractor
 python -m src.ingestion.tfnsw_static_stops_extractor
+
+# Build the Silver tables from the captured snapshots (no API key required)
+pip install -r requirements-dev.txt -c constraints-dev.txt
+git fetch origin data-snapshots
+git archive -o data/bronze/snapshots.tar origin/data-snapshots bronze
+tar -xf data/bronze/snapshots.tar -C data
+python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/silver
+
+# Run every test, including the transform and Silver tests
+pytest -n auto --dist worksteal
 ```
 
 A free TfNSW Open Data Hub API key is required for the TfNSW extractors. Keys are loaded from environment variables only and are never committed or logged.

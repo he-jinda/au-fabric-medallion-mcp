@@ -7,5 +7,8 @@
 dbt-duckdb>=1.12.0,<2.0.0
 deltalake>=1.7.0,<2.0.0
 
+# Parallel test runs: pytest -n auto --dist worksteal
+pytest-xdist>=3.9.0,<4.0.0
+
 # Linting & formatting
 ruff>=0.17.0,<1.0.0

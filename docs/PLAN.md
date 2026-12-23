@@ -55,10 +55,10 @@ au-fabric-medallion-mcp/
 │   ├── ADR/                          # Architecture Decision Records (ADR-001, ADR-002, ...)
 │   ├── assets/                       # Mermaid diagrams, Power BI screenshots, Quarantine proof
 │   ├── PLAN.md                       # This frozen v1 blueprint
-│   ├── DEVLOG.md                     # English STAR-method interview engineering log
+│   ├── DEVLOG.md                     # English STAR-method engineering log (gitignored)
 │   ├── DATA_DICTIONARY.md            # Gold schema, grain, relationships & DAX formulas
 │   ├── BENCHMARK.md                  # Gemini vs. Claude A/B scorecard
-│   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base
+│   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base (gitignored)
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
 ├── fabric/
 │   └── workspace/                    # Single Git-integrated Fabric workspace folder (see ADR-003)
@@ -73,7 +73,8 @@ au-fabric-medallion-mcp/
 │   └── requirements.txt
 ├── skills/
 │   ├── core-data-qa/SKILL.md         # 80% platform-agnostic data engineering SOP
-│   └── project-sydney-fabric/SKILL.md  # 20% Microsoft Fabric & Power BI SOP
+│   ├── project-sydney-fabric/SKILL.md  # 20% Microsoft Fabric & Power BI SOP
+│   └── phase-review/SKILL.md         # End-of-phase health check and cross-model review
 ├── src/                              # Reusable Python engineering toolkit
 │   ├── ingestion/
 │   │   ├── base_extractor.py
@@ -83,9 +84,11 @@ au-fabric-medallion-mcp/
 │   │   ├── tfnsw_hazards_extractor.py
 │   │   └── tfnsw_static_stops_extractor.py
 │   ├── quality/
-│   │   └── contracts.py              # Validation rules, bounds, merge keys & anomaly injector
+│   │   └── contracts.py              # Validation rules, bounds, merge keys & entry-point signatures
 │   └── transform/
-│       └── silver_delta_writer.py    # Thin dbt + deltalake ACID writer orchestration
+│       ├── bronze_batches.py         # Finds Bronze batches from files and run manifests
+│       ├── silver_delta_writer.py    # Thin dbt + deltalake ACID writer orchestration
+│       └── weather_anomalies.py      # Synthetic anomaly batch (--inject-anomalies)
 ├── transform/                        # dbt-duckdb SQL-first Medallion project (see ADR-003)
 │   ├── dbt_project.yml
 │   ├── profiles.yml                  # Local & Fabric targets pinned to TimeZone: UTC
@@ -134,21 +137,31 @@ au-fabric-medallion-mcp/
   - `fact_weather_hourly` (grain: corridor × hour)
   - `fact_train_delays` (grain: trip × service_date × stop — latest observed snapshot per `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
   - `fact_traffic_hazards` (grain: hazard event × hour)
-- **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on `(corridor_code, date_key, hour_key)`.
+- **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on corridor and UTC hour.
+- **Points to settle in the Gold specification** (measured on `data-snapshots` @ `487bad0`, 2026-12-23):
+  - *Line*: take a train's line from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows. Route names are only in the archived static GTFS payloads.
+  - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. This needs an `ADR-002` amendment.
+  - *Which trains count*: decide how to treat `Non Revenue` / `Out Of Service` routes, cancelled trips (only in quarantine) and skipped stops, and state the effect on on-time figures.
+  - *Station version*: the first train snapshots are older than the first static GTFS capture; use the first known version and test for zero unmatched stations. A capture whose `route_lines` are all NULL must stop the run.
+  - *Weather key*: `(corridor_code, date_key, hour_key)` repeats when daylight saving ends, so keep `event_ts_utc` as the key.
+  - *Latest delay*: decide whether to use the latest non-NULL delay when the last snapshot has none.
 
 ---
 
 ## 5. Phased Implementation Roadmap (v1)
-- **Phase 1 (Ingestion & 60-Day Snapshot Activation — Priority)**:
+- **Phase 1 (Ingestion & 60-Day Snapshot Activation) — done, capture runs until ~2027-02-16**:
   - Initialise docs skeletons, `.env.example`, and reusable `base_extractor.py`.
   - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf, Hazards GeoJSON & Static GTFS stops) extractors.
   - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 60-day data accumulation runs in the background.
 - **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
-  - Finalise `ADR-003` (`dbt-duckdb` + `deltalake`), build `src/quality/contracts.py`, and implement Bronze → Silver/Quarantine → Gold/SCD2 (`dbt` SQL + `deltalake` ACID `MERGE`) + frozen `pytest`/`dbt test` acceptance suite.
-  - Run **Gemini (`feat/impl-gemini`) vs. Claude (`feat/impl-claude`)** A/B Benchmark on Silver cleansing, Quarantine routing, and idempotent Delta writes, and record results in `docs/BENCHMARK.md`.
+  - Done: `ADR-003` (`dbt-duckdb` + `deltalake`), `src/quality/contracts.py`, Bronze → Silver / Quarantine / Audit, the frozen acceptance suite, and the **Gemini vs. Claude** benchmark (`docs/BENCHMARK.md`).
+  - Next: the Gold star schema and `dim_station_scd2` (`dbt` SQL + `deltalake` ACID `MERGE`), specification and tests first. Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
   - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
-  - Configure `ci_tests.yml` (`pytest`, `ruff`, `dbt build`/`test`) and validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
+  - Start the 60-day Fabric trial only when the notebook and the report are ready to run, because the capacity and its items stop working when the trial ends. Check account eligibility first, and keep all evidence (definitions, screenshots, run times) in Git.
+  - Add a maintenance step (`optimize.compact()`, `vacuum()` with an explicit retention): each full rebuild rewrites the tables, so storage grows with every run.
+  - `ci_tests.yml` already runs `pytest`, `ruff` and, through the tests, `dbt build`; validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
 - **Phase 4 (Power BI PBIP/TMDL, Data Dictionary & Portfolio Polish)**:
+  - Draft the model and report locally in Power BI Desktop first. Candidate tool for the semantic model: Microsoft's local Power BI Modeling MCP server (generally available), used only on the PBIP files in Git; it cannot edit report pages, which are PBIR files.
   - Build Power BI PBIP/TMDL semantic model + explicit DAX measures (`Avg Delay Rainy vs Dry`, `On-Time % by Line`) + interactive report under `fabric/workspace/`.
   - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.

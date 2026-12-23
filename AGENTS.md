@@ -14,7 +14,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 2. `docs/PLAN.md` (frozen v1 architecture blueprint, schemas, and roadmap)
 3. `skills/core-data-qa/SKILL.md` (80% platform-agnostic data engineering guardrails)
 4. `skills/project-sydney-fabric/SKILL.md` (20% Microsoft Fabric, `dbt-duckdb`/Delta & Power BI PBIP/TMDL rules)
-5. `docs/ADR/` (Architecture Decision Records `ADR-001`..`ADR-003`)
+5. `docs/ADR/` (`ADR-001`..`ADR-003`): read the decisions (§2) of the records that your task touches
 6. **Local-only private handover & logs (gitignored on the project lead's workstation — read when present)**:
    - `docs/HANDOVER.md` (live branch state, review/execution queues, lead decisions, open issues)
    - `docs/LEAD_REQUIREMENTS.md` (consolidated, de-duplicated project-lead preferences and superseded choices)
@@ -23,16 +23,17 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 ---
 
 ## 3. Current Project Status
-- **Active Phase**: `Phase 2 — dbt-duckdb / Delta Lake Medallion, Quarantine & AI A/B Benchmark`
+- **Active Phase**: `Phase 2 — dbt-duckdb / Delta Lake Medallion & Quarantine` (Silver done, Gold next)
 - **Completed**:
   - [x] **Phase 0**: Architecture blueprint (`docs/PLAN.md`), AI governance (`AGENTS.md`, `skills/`, `CLAUDE.md`, `GEMINI.md`), and A/B benchmark rubric (`docs/BENCHMARK.md`).
   - [x] **Phase 1 – 1.7**: Dual Bronze ingestion (Open-Meteo + TfNSW Trains/Hazards/Static GTFS), isolated `data-snapshots` branch with `.gz` replay archives & JSON run manifests, oversampled 59-slot cron with 20-min manifest-driven fail-open cadence gate & alarms, daily freshness/completeness health check, MIT `LICENSE` + `README.md` CC BY 4.0 data attribution, `ADR-001` & `ADR-002`, and `27/27` ingestion `pytest` passing.
   - [x] **Pre-Phase 2 Foundation**: Cross-model review (`R2` / `R2b` / `R2c`) & acceptance of `ADR-003` (`dbt-duckdb` + `deltalake` + Fabric Pure Python Notebook + `fabric/workspace/` PBIP/TMDL + pinned `constraints-dev.txt` + `tests/test_transform_smoke.py`; `33/33` dev `pytest` passing), and Phase 1.6–2 guardrail upgrades (`LL-009`..`LL-013`, `LL-015`, `LL-018`) integrated into `skills/`.
   - [x] **Data contract & CI**: `src/quality/contracts.py` with consistency tests, and `ci_tests.yml` (`ruff` + lean and dev `pytest` on push / PR to `main`).
-- **Next Up (Phase 2 – 4)**:
   - [x] **Black-box acceptance tests frozen**: `tests/test_silver_acceptance.py` (normal cases) and `tests/test_silver_adversarial.py` (adversarial cases), each reviewed by the other model.
-  - [ ] Run Gemini vs. Claude A/B Benchmark (`docs/BENCHMARK.md`), and implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
-  - [ ] Build strictly read-only `FastMCP` QA server, add `dbt build` to CI, Fabric validation, and Power BI PBIP/TMDL interactive report.
+  - [x] **Silver & A/B benchmark**: Silver, quarantine and audit Delta tables (`src/transform/`, `transform/`); results in `docs/BENCHMARK.md`.
+- **Next Up (Phase 2 – 4)**:
+  - [ ] Implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
+  - [ ] Build strictly read-only `FastMCP` QA server, Fabric validation, and Power BI PBIP/TMDL interactive report.
 
 ---
 
@@ -45,6 +46,7 @@ Do not duplicate guardrail prose here; enforce the authoritative rules directly 
 
 ## 5. Governance, Cross-Model Review & Local Records
 - **Cross-Model Review Gate**: Before any Phase closes or any ADR is marked `Accepted`, a **different AI model/platform** than the author reviews the diff/ADR against real `data-snapshots` data (`Must fix` / `Should fix` / `Note`). The human project lead approves every commit, push, merge, ADR acceptance, and `SKILL.md` upgrade.
+- **End-of-Phase Review**: When the last task of a phase is merged, run [`skills/phase-review/SKILL.md`](skills/phase-review/SKILL.md) before the next phase starts, without waiting to be asked.
 - **Lessons Become Tests & Skill Hygiene**: Every recurring lesson ships with a regression test; prune/merge duplicate rules when upgrading `skills/`.
 - **Public vs. Local-Only Records**: Keep public `main` curated for hiring managers (`README.md`, `docs/PLAN.md`, `docs/ADR/`, `docs/BENCHMARK.md`, `docs/DATA_DICTIONARY.md`). Detailed work records (`docs/worklog/`), live handover (`docs/HANDOVER.md`), consolidated preferences (`docs/LEAD_REQUIREMENTS.md`), detailed logs (`docs/DEVLOG.md`, `docs/LESSONS_LEARNED.md`), and Traditional Chinese study notes (`docs/LEARNING_GUIDE.md`) are gitignored and maintained only by sessions running on the project lead's local workstation.
 - **After Every Part of Work (Local Workstation Sessions)**: Before reporting a part as done on the local workstation, write its work record, overwrite `docs/HANDOVER.md`, and add a beginner-level section to `docs/LEARNING_GUIDE.md` (what was done, which option was chosen and why, and where the technique applies). Standing requirements in `docs/LEAD_REQUIREMENTS.md` take precedence when present.
@@ -66,7 +68,10 @@ python -m src.ingestion.tfnsw_hazards_extractor
 python -m src.ingestion.tfnsw_static_stops_extractor
 python -m src.ingestion.cadence --bronze-root data/bronze --table-name raw_tfnsw_train_trip_updates --min-interval-minutes 20
 
+# Phase 2: build the Silver, quarantine and audit Delta tables
+python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/silver
+
 # Test suite & read-only MCP QA server (Phase 3+)
-pytest tests/test_pipeline.py -v
+pytest -n auto --dist worksteal   # needs requirements-dev.txt; plain `pytest` also works
 python mcp_server/server.py
 ```

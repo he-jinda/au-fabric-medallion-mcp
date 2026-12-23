@@ -19,13 +19,14 @@ jobs:
   test-and-lint:
     name: Python 3.12 (Lean Ingestion + dbt-duckdb / Delta Lake + Ruff)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: "pip"
@@ -53,4 +54,4 @@ jobs:
 
       - name: Run full test suite including dbt-duckdb & Delta Lake smoke guardrails
         run: |
-          pytest -v -W error::DeprecationWarning
+          pytest -v -n auto --dist worksteal -W error::DeprecationWarning

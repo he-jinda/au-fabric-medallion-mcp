@@ -511,6 +511,30 @@ def test_broken_bronze_layouts_raise(tmp_path: Path) -> None:
         find_batches([tmp_path / "a"], c.RAW_WEATHER)
 
 
+def test_glob_characters_in_the_bronze_root_raise(tmp_path: Path) -> None:
+    write_batch(tmp_path / "snap[1]", c.RAW_WEATHER, [{}])
+    with pytest.raises(ValueError, match="contains one of"):
+        writer.build_silver(tmp_path / "snap[1]", tmp_path / "lakehouse")
+    assert not (tmp_path / "lakehouse").exists()
+
+
+def test_broken_manifests_raise(tmp_path: Path) -> None:
+    # The second manifest would hide that the file of a SUCCESS batch is lost.
+    batch = batch_id(c.RAW_WEATHER, T0)
+    write_manifest(tmp_path, c.RAW_WEATHER, batch, "SUCCESS", 1)
+    [path] = tmp_path.rglob("*.json")
+    copy = path.parent.parent / "ingestion_date=2026-12-21" / path.name
+    copy.parent.mkdir()
+    copy.write_text(path.read_text().replace("SUCCESS", "EMPTY"))
+    with pytest.raises(ValueError, match="more than one manifest"):
+        find_batches([tmp_path], c.RAW_WEATHER)
+
+    copy.unlink()
+    path.write_text("[]")
+    with pytest.raises(ValueError, match="not a JSON object"):
+        find_batches([tmp_path], c.RAW_WEATHER)
+
+
 def test_file_without_rows_is_a_batch(tmp_path: Path) -> None:
     batch = write_batch(tmp_path, c.RAW_WEATHER, [{}])
     [path] = tmp_path.rglob("*.parquet")

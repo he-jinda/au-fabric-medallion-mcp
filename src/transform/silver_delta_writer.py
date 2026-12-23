@@ -76,6 +76,9 @@ def build_silver(
     bronze_root = Path(bronze_root).resolve()
     lakehouse_root = Path(lakehouse_root).resolve()
     run_id = str(uuid.uuid4())
+    if any(character in str(bronze_root) for character in "*?["):
+        # dbt finds the files with glob(), which would match nothing here.
+        raise ValueError(f"Bronze root {bronze_root} contains one of * ? [")
     if not bronze_root.is_dir():
         logger.warning("Bronze root %s does not exist", bronze_root)
 
@@ -317,10 +320,11 @@ def _check_silver(
             COUNT(*) FILTER (WHERE _batch_id IS NULL),
             COUNT(*) FILTER (
                 WHERE is_accepted IS NULL
-                AND _batch_id IN ({_batch_id_list(batches)})
+                AND _batch_id IN (SELECT unnest(?))
             )
         FROM compared
-        """
+        """,
+        [[batch.batch_id for batch in batches]],
     ).fetchone()
     con.unregister("stored")
     if duplicates or missing or unexpected:

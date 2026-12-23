@@ -81,4 +81,4 @@ Claude drafted the scores (Claude 94, Gemini 86). Gemini reviewed the draft and 
   - A different manifest `row_count` gives a warning, because the frozen tests take row counts from the file.
   - The Delta protocol version is checked before any write, and dbt uses an in-memory database by default. Both ideas come from the Gemini implementation.
 - **Known gap**: an infinite precipitation value is accepted, because the contract sets no upper bound. Changing this needs a contract change.
-- **Actionable Rule Upgrades Fed Back to `SKILL.md`** (proposed, not applied): test what happens when a batch is corrected and when an input file is lost, not only when a batch is replayed.
+- **Rule upgrade fed back to `skills/core-data-qa/SKILL.md`** (§3): test what happens when a batch is corrected and when an input file is lost, not only when a batch is replayed.
