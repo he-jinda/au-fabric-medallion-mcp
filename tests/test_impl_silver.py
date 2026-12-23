@@ -100,10 +100,17 @@ def write_batch(
     return lineage["_batch_id"]
 
 
-def write_manifest(root: Path, table: str, batch: str, status: str) -> None:
+def write_manifest(
+    root: Path, table: str, batch: str, status: str, row_count: int | None = None
+) -> None:
     folder = root / "_manifests" / "ingestion_date=2026-12-20"
     folder.mkdir(parents=True, exist_ok=True)
-    manifest = {"table_name": table, "batch_id": batch, "status": status}
+    manifest = {
+        "table_name": table,
+        "batch_id": batch,
+        "status": status,
+        "row_count": row_count,
+    }
     (folder / f"{table}_{batch}.json").write_text(json.dumps(manifest))
 
 
@@ -309,7 +316,7 @@ def test_batches_without_files_and_schemas(tmp_path: Path) -> None:
     empty, failed = (batch_id(c.RAW_WEATHER, T0, s * 8) for s in "ab")
     write_manifest(bronze, c.RAW_WEATHER, empty, "EMPTY")
     write_manifest(bronze, c.RAW_WEATHER, failed, "FAILED")
-    write_manifest(bronze, c.RAW_STATIC_STOPS, "not for a Silver source", "SUCCESS")
+    write_manifest(bronze, "raw_other_source", "not for a Silver source", "SUCCESS")
 
     result = writer.build_silver(bronze, lake)
 
@@ -363,7 +370,76 @@ def test_row_missing_from_the_pipeline_raises(
     assert read(lake, c.SILVER_WEATHER) == []
 
 
+def test_lost_bronze_file_raises_and_keeps_silver(tmp_path: Path) -> None:
+    """A lost file must not delete rows, or bring back an older batch's value."""
+    bronze, lake = tmp_path / "bronze", tmp_path / "lake"
+    later = T0 + timedelta(days=1)
+    batches = [
+        (c.RAW_WEATHER, write_batch(bronze, c.RAW_WEATHER, [{"temperature_2m": 20.0}])),
+        (
+            c.RAW_WEATHER,
+            write_batch(bronze, c.RAW_WEATHER, [{"temperature_2m": 25.0}], later),
+        ),
+        (c.RAW_STATIC_STOPS, write_batch(bronze, c.RAW_STATIC_STOPS, [{}])),
+        (c.RAW_TRAINS, write_batch(bronze, c.RAW_TRAINS, [{}])),
+    ]
+    for table, batch in batches:
+        write_manifest(bronze, table, batch, "SUCCESS", row_count=1)
+    writer.build_silver(bronze, lake)
+
+    tables = [source.silver_table for source in c.SOURCES]
+    tables += [c.SILVER_QUARANTINE, c.AUDIT_PIPELINE_RUNS]
+
+    def versions() -> dict[str, int]:
+        return {table: deltalake.DeltaTable(lake / table).version() for table in tables}
+
+    before = versions()
+
+    for table, batch in (batches[1], batches[2]):
+        [path] = (bronze / table).rglob(f"*{batch}.parquet")
+        content = path.read_bytes()
+        path.unlink()
+        with pytest.raises(ValueError, match=f"{table}: SUCCESS manifest but no"):
+            writer.build_silver(bronze, lake)
+        assert versions() == before  # nothing was written
+        path.write_bytes(content)
+    assert [r["temperature_2m"] for r in read(lake, c.SILVER_WEATHER)] == [25.0]
+    assert len(read(lake, c.SILVER_TRAINS)) == 1
+
+
+def test_unreadable_delta_protocol_raises_before_any_write(tmp_path: Path) -> None:
+    """Deletion vectors raise the reader version, which Direct Lake cannot use."""
+    bronze, lake = tmp_path / "bronze", tmp_path / "lake"
+    write_batch(bronze, c.RAW_WEATHER, [{}])
+    deltalake.DeltaTable.create(
+        lake / c.AUDIT_PIPELINE_RUNS,
+        schema=writer._arrow_schema(c.AUDIT_COLUMNS),
+        configuration={"delta.enableDeletionVectors": "true"},
+    )
+    with pytest.raises(RuntimeError, match="reader version 3"):
+        writer.build_silver(bronze, lake)
+    assert [path.name for path in lake.iterdir()] == [c.AUDIT_PIPELINE_RUNS]
+
+
+def test_dbt_on_its_own_leaves_no_database_file() -> None:
+    profiles = (writer.DBT_PROJECT_DIR / "profiles.yml").read_text(encoding="utf-8")
+    assert "env_var('SILVER_DUCKDB_PATH', ':memory:')" in profiles
+
+
 # --- Batch discovery ----------------------------------------------------------
+
+
+def test_wrong_manifest_row_count_only_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    batch = write_batch(tmp_path, c.RAW_WEATHER, [{}])
+    write_manifest(tmp_path, c.RAW_WEATHER, batch, "SUCCESS", row_count=1)
+    assert find_batches([tmp_path], c.RAW_WEATHER)[0].bronze_rows == 1
+    assert not caplog.records
+
+    write_manifest(tmp_path, c.RAW_WEATHER, batch, "SUCCESS", row_count=999)
+    assert find_batches([tmp_path], c.RAW_WEATHER)[0].bronze_rows == 1
+    assert "the manifest says 999 rows, the Bronze file has 1" in caplog.text
 
 
 def _rename_batch(path: Path, new_id: str | None) -> None:

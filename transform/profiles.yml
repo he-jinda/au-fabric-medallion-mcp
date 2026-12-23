@@ -1,10 +1,11 @@
-# The DuckDB file is disposable compute, rebuilt from Bronze on every run.
+# DuckDB is disposable compute, rebuilt from Bronze on every run. The writer sets
+# SILVER_DUCKDB_PATH to a temporary file; `dbt build` on its own leaves no file.
 silver_medallion:
   target: local
   outputs:
     local:
       type: duckdb
-      path: "{{ env_var('SILVER_DUCKDB_PATH', 'silver_medallion.duckdb') }}"
+      path: "{{ env_var('SILVER_DUCKDB_PATH', ':memory:') }}"
       threads: 4
       settings:
         TimeZone: UTC

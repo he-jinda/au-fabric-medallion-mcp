@@ -27,8 +27,10 @@ from deltalake import DeltaTable, write_deltalake
 from src.quality.contracts import (
     AUDIT_COLUMNS,
     AUDIT_PIPELINE_RUNS,
+    DELTA_READER_VERSION,
     QUARANTINE_COLUMNS,
     RAW_HAZARDS,
+    RAW_STATIC_STOPS,
     RAW_TRAINS,
     RAW_WEATHER,
     SESSION_TIMEZONE,
@@ -92,6 +94,10 @@ def build_silver(
             source.bronze_table: find_batches(roots, source.bronze_table)
             for source in SOURCES
         }
+        # The stop list has no Silver table, but without one of its files valid
+        # train rows would be rejected and deleted from Silver.
+        find_batches(roots, RAW_STATIC_STOPS)
+        _check_protocols(lakehouse_root)
 
         database = work_dir / "silver.duckdb"
         _run_dbt(bronze_root, anomaly_root, database)
@@ -322,6 +328,21 @@ def _check_silver(
             f"{source.silver_table} does not match the accepted keys: "
             f"{duplicates} duplicate, {missing} missing, {unexpected} unexpected"
         )
+
+
+def _check_protocols(lakehouse_root: Path) -> None:
+    """Refuse stored tables that Power BI Direct Lake cannot read (ADR-003)."""
+    tables = [source.silver_table for source in SOURCES]
+    for table in (*tables, SILVER_QUARANTINE, AUDIT_PIPELINE_RUNS):
+        path = lakehouse_root / table
+        if not DeltaTable.is_deltatable(str(path)):
+            continue
+        version = DeltaTable(path).protocol().min_reader_version
+        if version != DELTA_READER_VERSION:
+            raise RuntimeError(
+                f"{table} has Delta reader version {version}, "
+                f"expected {DELTA_READER_VERSION}"
+            )
 
 
 def _create_table(path: Path, columns: Sequence[Column]) -> None:

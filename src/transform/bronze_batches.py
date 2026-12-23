@@ -38,25 +38,40 @@ class BronzeBatch:
 def find_batches(bronze_roots: Iterable[Path], source_table: str) -> list[BronzeBatch]:
     """Return the union of manifest and Parquet batches, ordered by batch id.
 
-    Raises ValueError when a batch id is unsafe or the Bronze layout is broken.
+    Raises ValueError when a batch id is unsafe or the Bronze layout is broken. That
+    includes a SUCCESS manifest without its file: the extractors never write one,
+    so the file was lost, and going on would delete the batch's rows from Silver.
     """
     statuses: dict[str, str] = {}
+    manifest_rows: dict[str, int | None] = {}
     row_counts: dict[str, int] = {}
     for root in bronze_roots:
-        for batch_id, status in _manifest_statuses(root, source_table):
+        for batch_id, status, row_count in _manifests(root, source_table):
             statuses[batch_id] = status
+            manifest_rows[batch_id] = row_count
         for path in sorted((root / source_table).rglob("*.parquet")):
             batch_id, rows = _read_file_batch(path, source_table)
             if batch_id in row_counts:
                 raise ValueError(f"Batch {batch_id} has more than one Bronze file")
             row_counts[batch_id] = rows
 
-    for batch_id, status in statuses.items():
-        if status == "SUCCESS" and batch_id not in row_counts:
+    lost = sorted(
+        batch_id
+        for batch_id, status in statuses.items()
+        if status == "SUCCESS" and batch_id not in row_counts
+    )
+    if lost:
+        raise ValueError(f"{source_table}: SUCCESS manifest but no Bronze file: {lost}")
+    for batch_id, rows in row_counts.items():
+        expected = manifest_rows.get(batch_id)
+        # The file is the source of truth for row counts, so this only warns.
+        if expected is not None and expected != rows:
             logger.warning(
-                "%s batch %s has a SUCCESS manifest but no Parquet file",
+                "%s batch %s: the manifest says %s rows, the Bronze file has %s",
                 source_table,
                 batch_id,
+                expected,
+                rows,
             )
     return [
         BronzeBatch(
@@ -69,8 +84,8 @@ def find_batches(bronze_roots: Iterable[Path], source_table: str) -> list[Bronze
     ]
 
 
-def _manifest_statuses(root: Path, source_table: str) -> Iterator[tuple[str, str]]:
-    """Yield (batch id, status) for each run manifest of the source."""
+def _manifests(root: Path, source_table: str) -> Iterator[tuple[str, str, int | None]]:
+    """Yield (batch id, status, row count) for each run manifest of the source."""
     for path in sorted((root / "_manifests").rglob("*.json")):
         manifest = json.loads(path.read_text(encoding="utf-8"))
         if manifest.get("table_name") != source_table:
@@ -78,7 +93,8 @@ def _manifest_statuses(root: Path, source_table: str) -> Iterator[tuple[str, str
         status = manifest.get("status")
         if status not in MANIFEST_STATUSES:
             raise ValueError(f"Unknown status {status!r} in manifest {path}")
-        yield _checked_batch_id(manifest.get("batch_id"), path), status
+        batch_id = _checked_batch_id(manifest.get("batch_id"), path)
+        yield batch_id, status, manifest.get("row_count")
 
 
 def _read_file_batch(path: Path, source_table: str) -> tuple[str, int]:
