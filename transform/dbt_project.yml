@@ -1,0 +1,22 @@
+name: au_fabric_medallion
+version: "1.0.0"
+config-version: 2
+
+profile: au_fabric_medallion
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  au_fabric_medallion:
+    staging:
+      +materialized: table
+    silver:
+      +materialized: table

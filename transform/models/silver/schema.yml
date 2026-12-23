@@ -1,0 +1,113 @@
+version: 2
+
+models:
+  - name: silver_weather_hourly
+    description: Cleansed Open-Meteo hourly weather observations across Greater Sydney corridors.
+    columns:
+      - name: corridor_code
+        tests: [not_null]
+      - name: event_ts_utc
+        tests: [not_null]
+      - name: event_ts_sydney
+        tests: [not_null]
+      - name: api_mode
+        tests: [not_null]
+      - name: is_forecast
+        tests: [not_null]
+      - name: _source_system
+        tests: [not_null]
+      - name: _ingestion_ts_utc
+        tests: [not_null]
+      - name: _batch_id
+        tests: [not_null]
+      - name: _raw_payload_hash
+        tests: [not_null]
+
+  - name: silver_train_delays
+    description: Cleansed TfNSW Sydney Trains GTFS-R v2 stop-level delay snapshots.
+    columns:
+      - name: trip_id
+        tests: [not_null]
+      - name: stop_id
+        tests: [not_null]
+      - name: snapshot_ts_utc
+        tests: [not_null]
+      - name: event_ts_sydney
+        tests: [not_null]
+      - name: service_date
+        tests: [not_null]
+      - name: _source_system
+        tests: [not_null]
+      - name: _ingestion_ts_utc
+        tests: [not_null]
+      - name: _batch_id
+        tests: [not_null]
+      - name: _raw_payload_hash
+        tests: [not_null]
+
+  - name: silver_traffic_hazards
+    description: Cleansed TfNSW Live Traffic Hazards within the Greater Sydney study box.
+    columns:
+      - name: hazard_id
+        tests: [not_null]
+      - name: last_updated_ts_utc
+        tests: [not_null]
+      - name: event_ts_sydney
+        tests: [not_null]
+      - name: latitude
+        tests: [not_null]
+      - name: longitude
+        tests: [not_null]
+      - name: _source_system
+        tests: [not_null]
+      - name: _ingestion_ts_utc
+        tests: [not_null]
+      - name: _batch_id
+        tests: [not_null]
+      - name: _raw_payload_hash
+        tests: [not_null]
+
+  - name: silver_quarantine
+    description: Rejected Bronze rows from all sources with exact rule_failed and raw payload JSON.
+    columns:
+      - name: source_table
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - raw_open_meteo_hourly
+                  - raw_tfnsw_train_trip_updates
+                  - raw_tfnsw_traffic_hazards
+      - name: _batch_id
+        tests: [not_null]
+      - name: bronze_row_number
+        tests: [not_null]
+      - name: rule_failed
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - WEATHER_NULL_KEY
+                  - TEMP_OUT_OF_BOUNDS
+                  - HUMIDITY_OUT_OF_BOUNDS
+                  - NEGATIVE_PRECIPITATION
+                  - WEATHER_DUPLICATE_IN_BATCH
+                  - TRAIN_NO_STOP_TIME_UPDATE
+                  - PROTOBUF_DECODE_PARTIAL
+                  - TRAIN_NULL_KEY
+                  - UNMATCHED_STOP_ID
+                  - DELAY_OUT_OF_BOUNDS
+                  - TRAIN_DUPLICATE_IN_BATCH
+                  - HAZARD_NULL_KEY
+                  - INVALID_SYDNEY_COORDS
+                  - HAZARD_DUPLICATE_IN_BATCH
+      - name: raw_payload_json
+        tests: [not_null]
+      - name: _raw_payload_hash
+        tests: [not_null]
+      - name: _ingestion_ts_utc
+        tests: [not_null]
+      - name: quarantined_ts_utc
+        tests: [not_null]
