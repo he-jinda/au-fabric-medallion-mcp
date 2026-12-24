@@ -49,9 +49,10 @@ jobs:
           MAX_COMPLETENESS_PCT: "150"
           # Longest time since the last SUCCESS before the check fails.
           # Weather runs daily and looks back 2 days: 36 h allows one missed run,
-          # which the next run repairs. Static GTFS runs on Sundays: 192 h = 8 days.
+          # which the next run repairs. Static GTFS runs on Sundays: 180 h = 7.5 days
+          # alerts on Monday, also when either Sunday run was hours late.
           MAX_WEATHER_AGE_HOURS: "36"
-          MAX_STATIC_STOPS_AGE_HOURS: "192"
+          MAX_STATIC_STOPS_AGE_HOURS: "180"
         run: |
           python3 - <<'PY'
           import json
@@ -97,9 +98,16 @@ jobs:
                   try:
                       data = json.loads(manifest_file.read_text(encoding="utf-8"))
                       ts = datetime.fromisoformat(data["ingestion_ts_utc"])
+                      # A time without a timezone also raises here.
+                      if ts > now_utc + timedelta(minutes=5):
+                          raise ValueError("ingestion_ts_utc is in the future")
                       src = data.get("source_system", "unknown")
                       status = data.get("status", "UNKNOWN")
-                      if status == "SUCCESS":
+                      # A weather backfill ends 5 days ago, so it is not a daily capture.
+                      is_backfill = str(data.get("output_path")).endswith(
+                          "_backfill.parquet"
+                      )
+                      if status == "SUCCESS" and not is_backfill:
                           last_success[src] = max(ts, last_success.get(src, ts))
                       if ts >= cutoff:
                           counts[src][status] = counts[src].get(status, 0) + 1
@@ -173,31 +181,32 @@ jobs:
           overdue_limits = {
               "open_meteo": (
                   float(os.environ.get("MAX_WEATHER_AGE_HOURS", "36")),
-                  "open_meteo_mode=incremental (backfill if days are missing)",
+                  "open_meteo_mode=incremental. It repairs the last 2 days; for "
+                  "older gaps use backfill once the days are more than 5 days old",
               ),
               "tfnsw_static_stops": (
-                  float(os.environ.get("MAX_STATIC_STOPS_AGE_HOURS", "192")),
+                  float(os.environ.get("MAX_STATIC_STOPS_AGE_HOURS", "180")),
                   "run_static_gtfs=true",
               ),
           }
           summary_lines += [
               "",
-              "| Source | Hours since last success | Limit |",
+              "| Source | Last success | Limit (hours) |",
               "| :--- | ---: | ---: |",
           ]
           print("\n=== Daily and Weekly Sources (Age of Last Success) ===")
           for src, (limit, repair) in overdue_limits.items():
               if src in last_success:
                   hours = (now_utc - last_success[src]).total_seconds() / 3600.0
-                  age = f"{hours:.1f}"
+                  age = f"{hours:.1f} h ago"
               else:
                   hours = float("inf")
                   age = "never"
-              print(f"  - {src}: {age} h (limit {limit:.0f} h)")
+              print(f"  - {src}: {age} (limit {limit:.0f} h)")
               summary_lines.append(f"| `{src}` | {age} | {limit:.0f} |")
               if hours > limit:
                   print(
-                      f"::error::Source '{src}' is overdue: last success {age} h ago "
+                      f"::error::Source '{src}' is overdue: last success {age} "
                       f"(limit {limit:.0f} h). Run scheduled_ingest.yml manually with "
                       f"{repair}."
                   )

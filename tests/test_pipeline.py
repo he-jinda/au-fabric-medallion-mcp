@@ -1009,7 +1009,9 @@ def test_workflows_alert_when_the_cadence_gate_fails_open() -> None:
 
 
 def _run_healthcheck(
-    repo: Path, last_success_hours: dict[str, float]
+    repo: Path,
+    last_success_hours: dict[str, float],
+    extra_manifests: tuple[dict[str, str], ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     """Run the script embedded in the health check workflow on fake manifests."""
     now = datetime.now(UTC)
@@ -1025,7 +1027,12 @@ def _run_healthcheck(
             }
             path = manifests / f"{source}_{status}.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
+    for number, manifest in enumerate(extra_manifests):
+        # "0" sorts first, so the script reads these before the valid manifests.
+        path = manifests / f"0_{number}.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
     git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    git += ["-c", "commit.gpgsign=false"]
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     commit = [*git, "commit", "-q", "--allow-empty", "-m", "test"]
     subprocess.run(commit, cwd=repo, check=True)
@@ -1037,9 +1044,11 @@ def _run_healthcheck(
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script.group(1))],
         cwd=repo,
-        env=os.environ | settings | {"GITHUB_STEP_SUMMARY": str(repo / "summary.md")},
+        env=os.environ
+        | settings
+        | {"GITHUB_STEP_SUMMARY": str(repo / "summary.md"), "PYTHONUTF8": "1"},
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
 
@@ -1047,10 +1056,10 @@ def _run_healthcheck(
 @pytest.mark.parametrize(
     ("ages", "overdue"),
     [
-        # One missed weather run, and static GTFS just before the Sunday run.
-        ({"open_meteo": 26, "tfnsw_static_stops": 169}, []),
-        ({"open_meteo": 49, "tfnsw_static_stops": 1}, ["open_meteo"]),
-        ({"open_meteo": 1, "tfnsw_static_stops": 193}, ["tfnsw_static_stops"]),
+        # Just inside and just outside the limits of 36 and 180 hours.
+        ({"open_meteo": 35, "tfnsw_static_stops": 179}, []),
+        ({"open_meteo": 37, "tfnsw_static_stops": 1}, ["open_meteo"]),
+        ({"open_meteo": 1, "tfnsw_static_stops": 181}, ["tfnsw_static_stops"]),
         ({}, ["open_meteo", "tfnsw_static_stops"]),
     ],
 )
@@ -1061,4 +1070,25 @@ def test_healthcheck_fails_when_weather_or_static_gtfs_is_overdue(
     errors = re.findall(r"::error::Source '(\w+)' is overdue", result.stdout)
     assert errors == overdue, result.stdout + result.stderr
     assert result.returncode == (1 if overdue else 0)
-    assert "Hours since last success" in (tmp_path / "summary.md").read_text()
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "| Source | Last success |" in summary
+
+
+@pytest.mark.parametrize("weather_age", [1, 49])
+def test_healthcheck_ignores_backfills_and_bad_times(
+    tmp_path: Path, weather_age: float
+) -> None:
+    now = datetime.now(UTC)
+    manifest = {"source_system": "open_meteo", "status": "SUCCESS"}
+    extra = (
+        manifest
+        | {"ingestion_ts_utc": now.isoformat(), "output_path": "x_backfill.parquet"},
+        manifest | {"ingestion_ts_utc": now.replace(tzinfo=None).isoformat()},
+        manifest | {"ingestion_ts_utc": (now + timedelta(days=9)).isoformat()},
+    )
+    ages = {"open_meteo": weather_age, "tfnsw_static_stops": 1}
+    result = _run_healthcheck(tmp_path, ages, extra)
+    overdue = "Source 'open_meteo' is overdue" in result.stdout
+    assert overdue == (weather_age == 49), result.stdout + result.stderr
+    assert result.returncode == (1 if overdue else 0)
+    assert result.stdout.count("Could not parse manifest") == 2
