@@ -42,7 +42,9 @@ flowchart LR
     GA --> BR
     BR --> SV
     BR --> QR
-    SV -.-> GD
+    SV --> GD
+    BR --> GD
+    QR --> GD
     GD -.-> FB
     FB -.-> PBI
     GD -.-> MCP
@@ -63,7 +65,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — Bronze → Silver / quarantine done ([benchmark results](docs/BENCHMARK.md)); Gold next |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — Bronze → Silver / quarantine ([benchmark results](docs/BENCHMARK.md)) and the Gold star schema are built; end-of-phase review next |
 | 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
@@ -88,16 +90,16 @@ Measured from the persisted run manifests on `data-snapshots` at commit `c52156a
 .github/workflows/   scheduled_ingest.yml (capture), snapshot_healthcheck.yml (freshness + completeness),
                      ci_tests.yml (lint + tests)
 src/ingestion/       base_extractor.py, cadence.py and one extractor per source
-src/quality/         contracts.py: Silver rules, bounds, keys and schemas
-src/transform/       builds the Silver, quarantine and audit Delta tables
-transform/           dbt-duckdb project: staging and Silver models and tests (Gold is next)
-tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance) and a small real-data fixture
+src/quality/         contracts.py (Silver) and gold_contracts.py (Gold): rules, limits, keys and schemas
+src/transform/       builds the Silver, quarantine, audit and Gold Delta tables
+transform/           dbt-duckdb project: staging, Silver and Gold models and tests
+tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold) and a small real-data fixture
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
 fabric/ mcp_server/ templates/   scaffolds for Phases 3–4
 ```
 
-Raw captures are never committed to `main`, except a 0.35 MB test fixture in `tests/fixtures/`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
+Raw captures are never committed to `main`, except a 0.4 MB test fixture in `tests/fixtures/`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
 
 ## Local Commands
 
@@ -119,14 +121,15 @@ python -m src.ingestion.tfnsw_trains_extractor
 python -m src.ingestion.tfnsw_hazards_extractor
 python -m src.ingestion.tfnsw_static_stops_extractor
 
-# Build the Silver tables from the captured snapshots (no API key required)
+# Build the Silver and then the Gold tables from the captured snapshots (no API key required)
 pip install -r requirements-dev.txt -c constraints-dev.txt
 git fetch origin data-snapshots
 git archive -o data/bronze/snapshots.tar origin/data-snapshots bronze
 tar -xf data/bronze/snapshots.tar -C data
-python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/silver
+python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
+python -m src.transform.gold_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 
-# Run every test, including the transform and Silver tests
+# Run every test, including the transform, Silver and Gold tests
 pytest -n auto --dist worksteal
 ```
 

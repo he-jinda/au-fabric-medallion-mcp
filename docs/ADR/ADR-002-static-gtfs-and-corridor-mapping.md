@@ -1,6 +1,6 @@
 # ADR-002: Static GTFS Cadence, Station-to-Corridor Join Rule & Peak Sampling Observability
 
-- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift; §2.3 continuous daytime cadence, §2.4 hazards Parquet de-duplication & completeness metric, §3 storage). **Amendment 2026-12-21 / 2026-12-22 (§2.3 oversampled cron + 20-min trains gate 24 h evaluation & schedule-class `prediction_lead_minutes` stratification `LL-020`, §3 storage projection) `Accepted` by the Project Lead on 2026-12-22 after cross-model reviews R1, R1b and R6.***
+- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift; §2.3 continuous daytime cadence, §2.4 hazards Parquet de-duplication & completeness metric, §3 storage). **Amendment 2026-12-21 / 2026-12-22 (§2.3 oversampled cron + 20-min trains gate 24 h evaluation & schedule-class `prediction_lead_minutes` stratification `LL-020`, §3 storage projection) `Accepted` by the Project Lead on 2026-12-22 after cross-model reviews R1, R1b and R6.** **Amendment 2026-12-24 (§2.2 road hazards, §2.3 latest published delay, cancelled stops and rain hour, §2.7) `Accepted` by the Project Lead on 2026-12-24 after a cross-model review.***
 - **Date**: 2026-12-19
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`)
 - **Related Docs**: `docs/PLAN.md`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `skills/core-data-qa/SKILL.md`
@@ -49,6 +49,7 @@ The rule is evaluated at **station level**, never per platform, and applied in t
    - `SYD_CAMPBELLTOWN` (`-34.0650, 150.8142`)
 4. **Distance guardrail (safety net)**: If `min_distance_km > MAX_CORRIDOR_DISTANCE_KM = 45.0`, assign `OUTSIDE_SYD_CORRIDORS` even if the station is T-line eligible.
 5. **Everything else** (no T-line at station level) → `corridor_code = "OUTSIDE_SYD_CORRIDORS"`, kept in `dim_station_scd2` (Zero Silent Drops) but excluded from weather-correlation analysis.
+- **Road hazards** (`fact_traffic_hazards`, amendment 2026-12-24): the nearest corridor centroid by great-circle distance, up to `MAX_CORRIDOR_DISTANCE_KM = 45.0`, otherwise `OUTSIDE_SYD_CORRIDORS`. The T-line rule does not apply, because roads have no train line.
 - Persist `station_id`, `is_sydney_trains_tline`, `distance_to_corridor_km`, and `corridor_code` on `dim_station_scd2` for transparency.
 
 **Why the T-line filter on top of distance?** A distance-only 45 km rule was tested against the live `raw_tfnsw_static_stops` snapshot (`data-snapshots` commit `4f73e54`, 377 stations) and wrongly assigned Intercity stations with materially different coastal / escarpment / mountain weather to Sydney corridors — e.g. `Wollongong` (40.8 km → `SYD_CAMPBELLTOWN`), `Gosford` (38.3 km → `SYD_HORNSBY`), `Springwood` (42.4 km → `SYD_PARRAMATTA`). Simply shrinking the radius to ~25 km would instead drop genuine T1/T5 stations such as `Penrith` (29.1 km) and `Richmond` (33.2 km).
@@ -92,9 +93,16 @@ The rule is evaluated at **station level**, never per platform, and applied in t
   - `ROW_NUMBER() OVER (PARTITION BY trip_id, service_date, stop_id ORDER BY snapshot_ts_utc DESC) = 1`.
   - Partitioning by `(trip_id, stop_id)` alone would collapse the same scheduled trip from different days into a single row across the 60-day window.
 - **Honest delay semantics & schedule-class stratification (`latest_observed_delay`, not "final realised delay")**: With ~30–60 minute capture intervals, the latest snapshot for a stop is still a GTFS-R *prediction* (or a retained post-arrival stop on an active trip). Stratified profiling of `229,159` Bronze rows (`99,763` deduplicated `(trip_id, service_date, stop_id)` Gold rows on `data-snapshots` @ `b7b8257`) revealed a critical feed property: TfNSW omits `arrival.time` on **99.1%** of regular `SCHEDULED` trains (`86,703` carry `arrival_delay_seconds`, only `761` carry `arrival_time_utc`), while populating `arrival.time` on **99.6%** of `REPLACEMENT` (trackwork / altered) services (`10,851 / 10,892`). Filtering naively to `prediction_lead_minutes <= 15` would silently discard **99.83%** of regular `SCHEDULED` delay observations (`86,703 → 146`) and leave a sample dominated **89.4% (`2,169 / 2,426`)** by `REPLACEMENT` services. Gold therefore enforces:
-  - `latest_observed_delay_seconds` — `arrival_delay_seconds` from the latest snapshot per `(trip_id, service_date, stop_id)`.
-  - `prediction_lead_minutes` — `(arrival_time_utc - snapshot_ts_utc)` in minutes when `arrival_time_utc` is present (`NULL` when omitted by the feed).
-  - **Weather-hour join & default filter (`vw_rain_vs_train_delay_impact`)**: only rows with `latest_observed_delay_seconds IS NOT NULL` enter the view, whatever their schedule class (otherwise 74% of the `REPLACEMENT` rows that pass the time filter have no delay, and their share delayed > 5 min reads 5.4% instead of 21.0%). Rows with `arrival_time_utc IS NULL` (almost all regular `SCHEDULED` services) are aligned to hourly weather via `snapshot_ts_utc` (`Australia/Sydney` date/hour, stated limitation: the feed gives no arrival time for these rows, so the matched weather hour can differ from the arrival hour; a trip snapshot lists a median of 9 stops, 90th percentile 23); rows with `arrival_time_utc IS NOT NULL` align to hourly weather via `arrival_time_utc` (preventing post-arrival `prediction_lead_minutes < 0` stops from drifting into a later weather hour) and filter future-horizon predictions via `latest_observed_delay_seconds IS NOT NULL AND (arrival_time_utc IS NULL OR prediction_lead_minutes <= 15)`. `trip_schedule_relationship` is exposed in Gold and Power BI so regular `SCHEDULED` services and `REPLACEMENT` trackwork services are never silently conflated.
+  - `latest_observed_delay_seconds` — the latest **published** (non-NULL) `arrival_delay_seconds` per `(trip_id, service_date, stop_id)`; `delay_snapshot_ts_utc` is the snapshot that published it (amendment 2026-12-24, reasons in §2.7).
+    - A stop is **cancelled** when the trip's last `CANCELED` message on that service date is later than the stop's latest snapshot, or when that snapshot itself is `CANCELED`. This is decided per stop, because a cancelled trip can return with fewer stops. Delays published before a cancellation are not used.
+    - The delay, `delay_snapshot_ts_utc` and `prediction_lead_minutes` are `NULL` when the stop is cancelled or its latest status is `SKIPPED`.
+  - `arrival_time_utc` — from the latest snapshot, or from the delay snapshot when the latest one has none. A cancelled or skipped stop never takes an older arrival time.
+  - `prediction_lead_minutes` — `(arrival_time_utc - delay_snapshot_ts_utc)` in minutes, `NULL` when the feed gives no arrival time.
+  - **On-time rate filter**: a row counts when it has a delay, is not `Non Revenue` or `Out Of Service`, and `arrival_time_utc IS NULL OR prediction_lead_minutes <= 15`. The same filter applies to every on-time figure and to `vw_rain_vs_train_delay_impact`, whatever the schedule class. Rows without a delay stay out: otherwise 74% of the `REPLACEMENT` rows that pass the time filter have no delay, and their share delayed > 5 min reads 5.4% instead of 21.0%.
+  - **Weather hour**: the event time of a train is the first of `arrival_time_utc`, `delay_snapshot_ts_utc` and the latest `snapshot_ts_utc` that exists. It joins the weather row with `event_ts_utc <= t < event_ts_utc + 1 hour`, in UTC. This replaces the join on `Australia/Sydney` date and hour, which repeats when daylight saving ends. Using `arrival_time_utc` first keeps stops captured after arrival out of a later weather hour. *Stated limitation*: almost all regular `SCHEDULED` services have no arrival time, so their weather hour can differ from the arrival hour; a trip snapshot lists a median of 9 stops, 90th percentile 23.
+  - **Rain hour**: a row of `fact_weather_hourly` describes the hour that starts at `event_ts_utc`. Temperature, humidity and wind speed are the instant values at that time. `rain_mm` is the Open-Meteo `precipitation` labelled exactly `event_ts_utc + 1 hour`; when that row does not exist, `rain_mm` is `NULL`, never 0 and never the value of a later hour. Silver keeps the original Open-Meteo labels.
+  - When either value is a forecast, the row is a forecast. `vw_rain_vs_train_delay_impact` uses only rows with `NOT is_forecast AND rain_mm IS NOT NULL`. Hours with 0 mm are used.
+  - `trip_schedule_relationship` is exposed in Gold and Power BI so regular `SCHEDULED` services and `REPLACEMENT` trackwork services are never silently conflated.
 
 ### 2.4 True Bronze Replayability, Run Manifests & Freshness Monitoring
 - **Raw Payload Archiving**: Ephemeral TfNSW extractors persist gzipped raw payloads (`_raw_payloads/<table_name>/ingestion_date=YYYY-MM-DD/*.{pb,geojson,stops_routes.json}.gz`) alongside Bronze Parquet. Open-Meteo does not archive raw JSON because Open-Meteo Archive API is natively replayable on demand.
@@ -112,6 +120,24 @@ The rule is evaluated at **station level**, never per platform, and applied in t
   - The last capture of the day moves from `23:07` to `22:07` local time.
 - **v1 impact: none.** The 60-day capture window (from 2026-12-18 to ~2027-02-16) lies entirely within AEDT (AEST begins 2027-04-04).
 - **If capture extends past April**: either add AEST-anchored cron lines (+1 hour) gated on the Sydney UTC offset, or accept the drift — `dim_time_hour` classifies peak bands from `event_ts_sydney`, so off-peak runs are labelled correctly, not mis-attributed.
+
+### 2.7 Reasons for the Amendment of 2026-12-24
+Measured on `data-snapshots` @ `1ea62eb`, a few days of data: a check of the rules, not a finding about trains or weather.
+
+- **Rain hour**: Open-Meteo defines `precipitation` as the sum of the **preceding** hour, and temperature, humidity and wind speed as instant values ([forecast](https://open-meteo.com/en/docs) and [historical](https://open-meteo.com/en/docs/historical-weather-api) pages, read 2026-12-24). Without the shift, 7,054 of 128,821 train rows (5.5%) get the wrong wet or dry label.
+- **Latest published delay**: for `REPLACEMENT` trains the feed clears the delay after the train has passed (7,981 of 8,573 rows in the hour after arrival are empty). The last snapshot alone gives a late share of 2.94%, the latest published delay 3.13%.
+- **Cancellation per stop**: trip `203L` on 2026-12-23 had 18 stops, was cancelled, and returned with 7 (6 of the 18 and 1 new). A rule per trip would keep the 12 stops that did not return as delayed trains.
+- **Road hazards**: with 45 km, 4 of 168 hazards are outside.
+
+| Alternative | Why not |
+| :-- | :-- |
+| Correct rain only in the view | Daily totals and weather charts would still be one hour off, and the two would disagree |
+| Move the labels in Silver | Silver would no longer match the source |
+| Average the rain of two hours | It mixes rain from before and after, and hides short showers |
+| Calculate a delay from an arrival time that changed later | The feed does not document that this is the real arrival |
+
+- **Consequence**: `rain_mm` differs by one hour from the Open-Meteo website, and the column description must say so.
+- **Not verified**: whether archive and forecast data give the same rain for the same hour, and how far modelled rain differs from rain gauges.
 
 ---
 

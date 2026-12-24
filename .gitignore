@@ -26,6 +26,7 @@ data/bronze/*
 data/silver/*
 data/quarantine/*
 data/gold/*
+data/lakehouse/
 !data/bronze/.gitkeep
 !data/silver/.gitkeep
 !data/quarantine/.gitkeep

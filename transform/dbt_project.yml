@@ -18,6 +18,15 @@ models:
       +materialized: view
     silver:
       +materialized: table
+    # Gold is built by its own run, from the stored Silver tables.
+    gold:
+      +enabled: "{{ var('build_gold', false) | as_bool }}"
+      +materialized: table
+
+data_tests:
+  silver_medallion:
+    gold:
+      +enabled: "{{ var('build_gold', false) | as_bool }}"
 
 # `bronze_root` has no default on purpose: pass it at run time, for example
 #   dbt build --vars '{"bronze_root": "<absolute path>"}'
@@ -26,6 +35,8 @@ models:
 # tests/test_impl_silver.py fails when the two differ. `null` leaves a side open.
 vars:
   extra_bronze_root: null
+  # Filled from src/quality/gold_contracts.py by the Gold writer.
+  gold: {}
   reporting_timezone: Australia/Sydney
   temperature_c: {lower: -15.0, upper: 55.0}
   humidity_pct: {lower: 0.0, upper: 100.0}
