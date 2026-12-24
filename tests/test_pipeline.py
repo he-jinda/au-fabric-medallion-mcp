@@ -11,6 +11,7 @@ Covers:
 - Run manifest observability for SUCCESS, EMPTY, and FAILED runs (no secret leakage)
 - Mandatory Bronze audit columns and ingestion_date=YYYY-MM-DD Parquet layout
 - Manifest-driven cadence gate (hourly hazards, 30-minute trains on oversampled cron)
+- Daily health check fails when weather or static GTFS is overdue
 """
 
 from __future__ import annotations
@@ -19,7 +20,11 @@ import gzip
 import io
 import itertools
 import json
+import os
 import re
+import subprocess
+import sys
+import textwrap
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -1001,3 +1006,89 @@ def test_workflows_alert_when_the_cadence_gate_fails_open() -> None:
     assert "elif pct > max_pct:" in healthcheck
     stuck_open_pct = 59 / int(expected_trains.group(1)) * 100
     assert 135 <= int(max_pct.group(1)) < stuck_open_pct
+
+
+def _run_healthcheck(
+    repo: Path,
+    last_success_hours: dict[str, float],
+    extra_manifests: tuple[dict[str, str], ...] = (),
+) -> subprocess.CompletedProcess[str]:
+    """Run the script embedded in the health check workflow on fake manifests."""
+    now = datetime.now(UTC)
+    manifests = repo / "bronze" / "_manifests"
+    manifests.mkdir(parents=True)
+    for source, hours in last_success_hours.items():
+        # The newer FAILED and EMPTY runs must not count as a success.
+        for age, status in ((hours, "SUCCESS"), (0.2, "FAILED"), (0.1, "EMPTY")):
+            manifest = {
+                "source_system": source,
+                "status": status,
+                "ingestion_ts_utc": (now - timedelta(hours=age)).isoformat(),
+            }
+            path = manifests / f"{source}_{status}.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+    for number, manifest in enumerate(extra_manifests):
+        # "0" sorts first, so the script reads these before the valid manifests.
+        path = manifests / f"0_{number}.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    git += ["-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    commit = [*git, "commit", "-q", "--allow-empty", "-m", "test"]
+    subprocess.run(commit, cwd=repo, check=True)
+
+    workflow = SNAPSHOT_HEALTHCHECK_WORKFLOW.read_text(encoding="utf-8")
+    script = re.search(r"<<'PY'\n(.*?)\n +PY\n?$", workflow, re.DOTALL)
+    assert script is not None
+    settings = dict(re.findall(r'^ +([A-Z_]+): "(\d+)"$', workflow, re.MULTILINE))
+    return subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(script.group(1))],
+        cwd=repo,
+        env=os.environ
+        | settings
+        | {"GITHUB_STEP_SUMMARY": str(repo / "summary.md"), "PYTHONUTF8": "1"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("ages", "overdue"),
+    [
+        # Just inside and just outside the limits of 36 and 180 hours.
+        ({"open_meteo": 35, "tfnsw_static_stops": 179}, []),
+        ({"open_meteo": 37, "tfnsw_static_stops": 1}, ["open_meteo"]),
+        ({"open_meteo": 1, "tfnsw_static_stops": 181}, ["tfnsw_static_stops"]),
+        ({}, ["open_meteo", "tfnsw_static_stops"]),
+    ],
+)
+def test_healthcheck_fails_when_weather_or_static_gtfs_is_overdue(
+    tmp_path: Path, ages: dict[str, float], overdue: list[str]
+) -> None:
+    result = _run_healthcheck(tmp_path, ages)
+    errors = re.findall(r"::error::Source '(\w+)' is overdue", result.stdout)
+    assert errors == overdue, result.stdout + result.stderr
+    assert result.returncode == (1 if overdue else 0)
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "| Source | Last success |" in summary
+
+
+@pytest.mark.parametrize("weather_age", [1, 49])
+def test_healthcheck_ignores_backfills_and_bad_times(
+    tmp_path: Path, weather_age: float
+) -> None:
+    now = datetime.now(UTC)
+    manifest = {"source_system": "open_meteo", "status": "SUCCESS"}
+    extra = (
+        manifest
+        | {"ingestion_ts_utc": now.isoformat(), "output_path": "x_backfill.parquet"},
+        manifest | {"ingestion_ts_utc": now.replace(tzinfo=None).isoformat()},
+        manifest | {"ingestion_ts_utc": (now + timedelta(days=9)).isoformat()},
+    )
+    ages = {"open_meteo": weather_age, "tfnsw_static_stops": 1}
+    result = _run_healthcheck(tmp_path, ages, extra)
+    overdue = "Source 'open_meteo' is overdue" in result.stdout
+    assert overdue == (weather_age == 49), result.stdout + result.stderr
+    assert result.returncode == (1 if overdue else 0)
+    assert result.stdout.count("Could not parse manifest") == 2
