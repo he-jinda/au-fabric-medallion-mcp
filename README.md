@@ -42,7 +42,9 @@ flowchart LR
     GA --> BR
     BR --> SV
     BR --> QR
-    SV -.-> GD
+    SV --> GD
+    BR --> GD
+    QR --> GD
     GD -.-> FB
     FB -.-> PBI
     GD -.-> MCP

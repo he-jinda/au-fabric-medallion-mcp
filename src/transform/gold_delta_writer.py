@@ -71,6 +71,7 @@ SILVER_INPUT = {
         "latitude",
         "longitude",
         "_ingestion_ts_utc",
+        "_batch_id",
     ],
     c.SILVER_QUARANTINE: ["rule_failed", "raw_payload_json"],
     c.AUDIT_PIPELINE_RUNS: ["source_table", "_batch_id", "ingestion_status"],
@@ -108,7 +109,8 @@ INPUT_CHECKS = {
     "Stations without any position": """
         SELECT DISTINCT COALESCE(NULLIF(parent_station, ''), stop_id) AS station_id
         FROM gold_input.static_stops WHERE stop_id <> ''
-        GROUP BY snapshot_ts_utc, station_id HAVING COUNT(latitude + longitude) = 0
+        GROUP BY snapshot_ts_utc, station_id
+        HAVING NOT COALESCE(BOOL_OR(isfinite(latitude) AND isfinite(longitude)), false)
     """,
     "Trains whose route_id is NULL or has no name in any archived payload": """
         SELECT DISTINCT trains.route_id
@@ -119,6 +121,14 @@ INPUT_CHECKS = {
         ) AS trains
         LEFT JOIN gold_input.route_lines AS routes USING (route_id)
         WHERE routes.line_code IS NULL
+    """,
+    # Without its captures, a hazard would get rows back to its creation.
+    "Hazard batches that are not in audit_pipeline_runs": f"""
+        SELECT DISTINCT _batch_id FROM gold_input.silver_traffic_hazards
+        WHERE _batch_id NOT IN (
+            SELECT _batch_id FROM gold_input.audit_pipeline_runs
+            WHERE source_table = '{c.RAW_HAZARDS}' AND ingestion_status <> 'FAILED'
+        )
     """,
     f"Sydney dates outside dim_date ({g.FIRST_DATE} to {g.LAST_DATE})": f"""
         SELECT DISTINCT CAST(ts AT TIME ZONE '{c.REPORTING_TIMEZONE}' AS DATE) AS day
@@ -263,7 +273,9 @@ def _read_routes(bronze_root: Path, batch_id: str) -> dict[str, str | None]:
         )
     text = json.loads(gzip.decompress(paths[0].read_bytes()))["routes_txt"]
     return {
-        row["route_id"]: row["route_short_name"] or row["route_long_name"] or None
+        row["route_id"].strip(): row["route_short_name"].strip()
+        or row["route_long_name"].strip()
+        or None
         for row in csv.DictReader(io.StringIO(text))
     }
 

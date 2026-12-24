@@ -7,8 +7,9 @@ WITH stops AS (
         stop_id,
         stop_name,
         COALESCE(NULLIF(parent_station, ''), stop_id) AS station_id,
-        latitude AS lat,
-        longitude AS lon,
+        -- Half a position, or one that is not a number, is no position.
+        CASE WHEN isfinite(latitude) AND isfinite(longitude) THEN latitude END AS lat,
+        CASE WHEN isfinite(latitude) AND isfinite(longitude) THEN longitude END AS lon,
         list_filter(string_split(route_lines, ','), lambda label: label <> '') AS lines
     FROM {{ source("gold_input", "static_stops") }}
     WHERE stop_id <> ''

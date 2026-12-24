@@ -26,7 +26,7 @@ published AS (
     SELECT trip_id, service_date, stop_id, arrival_delay_seconds, arrival_time_utc, snapshot_ts_utc
     FROM updates
     WHERE arrival_delay_seconds IS NOT NULL
-        AND (last_cancelled_ts_utc IS NULL OR snapshot_ts_utc >= last_cancelled_ts_utc)
+        AND (last_cancelled_ts_utc IS NULL OR snapshot_ts_utc > last_cancelled_ts_utc)
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY trip_id, service_date, stop_id ORDER BY snapshot_ts_utc DESC
     ) = 1

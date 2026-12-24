@@ -50,7 +50,8 @@ au-fabric-medallion-mcp/
 │   ├── bronze/
 │   ├── silver/
 │   ├── quarantine/
-│   └── gold/
+│   ├── gold/
+│   └── lakehouse/                    # Silver and Gold Delta tables, created by the writers
 ├── docs/
 │   ├── ADR/                          # Architecture Decision Records (ADR-001, ADR-002, ...)
 │   ├── assets/                       # Mermaid diagrams, Power BI screenshots, Quarantine proof
@@ -136,7 +137,7 @@ au-fabric-medallion-mcp/
 - **Conformed Dimensions**:
   - `dim_date`: Calendar dimension with Australian Financial Year (July–June), NSW Public Holiday flag, and Southern Hemisphere seasons.
   - `dim_time_hour`: Sydney Commute Bands (`AM_PEAK` 07:00–09:30, `PM_PEAK` 16:30–19:00, `OFF_PEAK`).
-  - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
+  - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `station_id`, `route_line`, `corridor_code`, `lat`, `lon`, `is_sydney_trains_tline`, `distance_to_corridor_km`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
 - **Fact Tables**:
   - `fact_weather_hourly` (grain: corridor × hour)
   - `fact_train_delays` (grain: trip × service_date × stop — rules for the delay, cancelled and skipped stops in `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
@@ -158,8 +159,8 @@ au-fabric-medallion-mcp/
   - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf, Hazards GeoJSON & Static GTFS stops) extractors.
   - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 60-day data accumulation runs in the background.
 - **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
-  - Done: `ADR-003` (`dbt-duckdb` + `deltalake`), `src/quality/contracts.py`, Bronze → Silver / Quarantine / Audit, the frozen acceptance suite, and the **Gemini vs. Claude** benchmark (`docs/BENCHMARK.md`).
-  - Next: the Gold star schema and `dim_station_scd2` (`dbt` SQL + `deltalake` ACID `MERGE`), specification and tests first. Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
+  - Done: `ADR-003` (`dbt-duckdb` + `deltalake`), `src/quality/contracts.py`, Bronze → Silver / Quarantine / Audit, the frozen acceptance suite, the **Gemini vs. Claude** benchmark (`docs/BENCHMARK.md`), and the Gold star schema with `dim_station_scd2`.
+  - Next: the end-of-phase check. Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
   - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
   - Start the 60-day Fabric trial only when the notebook and the report are ready to run, because the capacity and its items stop working when the trial ends. Check account eligibility first, and keep all evidence (definitions, screenshots, run times) in Git.

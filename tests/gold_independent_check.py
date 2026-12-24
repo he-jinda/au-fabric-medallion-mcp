@@ -206,6 +206,13 @@ def _stations(bronze_root: Path) -> pd.DataFrame:
     return frame
 
 
+def _position(stop: tuple) -> tuple[float | None, float | None]:
+    """Both coordinates, or neither."""
+    if math.isfinite(stop.latitude) and math.isfinite(stop.longitude):
+        return stop.latitude, stop.longitude
+    return None, None
+
+
 def _stops_of_capture(stops: pd.DataFrame) -> dict[str, dict]:
     members: dict[str, list] = {}
     for stop in stops.itertuples():
@@ -214,7 +221,7 @@ def _stops_of_capture(stops: pd.DataFrame) -> dict[str, dict]:
             members.setdefault(station, []).append(stop)
     rows = {}
     for station, platforms in members.items():
-        located = [p for p in platforms if not pd.isna(p.latitude)]
+        located = [p for p in platforms if _position(p) != (None, None)]
         own = [p for p in located if p.stop_id == station] or located
         distance, corridor = _nearest(
             sum(p.latitude for p in own) / len(own),
@@ -232,8 +239,8 @@ def _stops_of_capture(stops: pd.DataFrame) -> dict[str, dict]:
                 "station_id": station,
                 "route_line": _first_line(p.route_lines),
                 "corridor_code": corridor if suburban and distance <= 45 else OUTSIDE,
-                "lat": p.latitude,
-                "lon": p.longitude,
+                "lat": _position(p)[0],
+                "lon": _position(p)[1],
                 "is_sydney_trains_tline": suburban,
                 "distance_to_corridor_km": distance,
             }
@@ -285,7 +292,8 @@ def _route_names(bronze_root: Path) -> dict[str, str]:
     for path in sorted(folder.rglob("*.gz"), key=lambda path: path.name):
         text = json.loads(gzip.decompress(path.read_bytes()))["routes_txt"]
         for row in csv.DictReader(io.StringIO(text)):
-            names[row["route_id"]] = row["route_short_name"] or row["route_long_name"]
+            short, long = row["route_short_name"], row["route_long_name"]
+            names[row["route_id"].strip()] = short.strip() or long.strip()
     return names
 
 
@@ -328,7 +336,7 @@ def _trains(
     )
     published = silver[
         silver["arrival_delay_seconds"].notna()
-        & (silver["snapshot_ts_utc"] >= silver["cancelled_at"])
+        & (silver["snapshot_ts_utc"] > silver["cancelled_at"])
     ].drop_duplicates(TRAIN_KEY, keep="last")
     frame = silver.drop_duplicates(TRAIN_KEY, keep="last").merge(
         published[

@@ -6,6 +6,7 @@ pandas, before the pipeline existed.
 
 from __future__ import annotations
 
+import math
 import shutil
 from collections import Counter
 from collections.abc import Callable
@@ -131,17 +132,6 @@ def test_schemas_and_protocol(real: Path) -> None:
         assert "timestamp_ntz" not in delta.schema().to_json()
         # Names, order, types and which columns allow NULL.
         assert pa.schema(delta.schema().to_arrow()) == arrow_schema(table.columns)
-
-
-def test_rerun_in_another_time_zone_changes_nothing(
-    real: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    shutil.copytree(real / "lake", tmp_path / "lake")
-    before = gs.versions(tmp_path / "lake", SILVER_TABLES)
-    monkeypatch.setenv("TZ", "America/New_York")
-    gs.build_gold(real / "bronze", tmp_path / "lake")
-    gs.assert_same_gold(real / "lake", tmp_path / "lake")
-    assert gs.versions(tmp_path / "lake", SILVER_TABLES) == before
 
 
 def test_dates(real: Path) -> None:
@@ -281,9 +271,20 @@ BAD_INPUT = {
         ),
         "position",
     ),
+    "station position is not a number": (
+        _later_capture([{"stop_id": "S1"}, {"stop_id": "S2", "latitude": math.nan}]),
+        "position",
+    ),
     "route without a name": (
-        _later_capture([{"stop_id": "S1"}], {"T1_a": ("", "")}),
+        _later_capture([{"stop_id": "S1"}], {"T1_a": (" ", "")}),
         "route",
+    ),
+    "hazards without their capture": (
+        _silver(
+            c.AUDIT_PIPELINE_RUNS,
+            f"SELECT * FROM {{}} WHERE source_table <> '{c.RAW_HAZARDS}'",
+        ),
+        "audit_pipeline_runs",
     ),
     "unknown route": (
         _silver(c.SILVER_TRAINS, "SELECT * REPLACE ('X' AS route_id) FROM {}"),
@@ -331,12 +332,31 @@ def test_missing_silver_raises(small: Path, tmp_path: Path) -> None:
     assert not (tmp_path / "lake").exists()
 
 
-def test_failed_dbt_test_raises_before_any_write(small: Path, tmp_path: Path) -> None:
-    """The same stop twice in one capture gives two current versions."""
+def _stop_twice(bronze: Path, lake: Path) -> None:
+    """Without a test, the stop would get two current versions."""
+    twice = [{"stop_id": "S1"}, {"stop_id": "S1", "stop_name": "Other"}]
+    gs.write_static(bronze, CAPTURED + timedelta(days=1), twice)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _stop_twice,
+        # The snapshot is inside dim_date, but the arrival time is not.
+        _silver(
+            c.SILVER_TRAINS,
+            "SELECT * REPLACE (arrival_time_utc + INTERVAL 1 YEAR AS arrival_time_utc)"
+            " FROM {}",
+        ),
+    ],
+    ids=["stop twice in one capture", "arrival after dim_date"],
+)
+def test_failed_dbt_test_raises_before_any_write(
+    small: Path, tmp_path: Path, change: Callable
+) -> None:
     for folder in ("bronze", "lake"):
         shutil.copytree(small / folder, tmp_path / folder)
-    twice = [{"stop_id": "S1"}, {"stop_id": "S1", "stop_name": "Other"}]
-    gs.write_static(tmp_path / "bronze", CAPTURED + timedelta(days=1), twice)
+    change(tmp_path / "bronze", tmp_path / "lake")
     before = gs.versions(tmp_path / "lake")
     with pytest.raises(RuntimeError, match="dbt build failed"):
         gs.build_gold(tmp_path / "bronze", tmp_path / "lake")

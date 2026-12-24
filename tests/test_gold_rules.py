@@ -7,6 +7,7 @@ Trip, stop and hazard names say which case they are.
 from __future__ import annotations
 
 import hashlib
+import shutil
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ from src.quality import contracts as c
 from src.quality import gold_contracts as g
 from tests import gold_support as gs
 from tests import silver_support as s
+from tests.gold_independent_check import differences
 
 pytestmark = pytest.mark.transform
 
@@ -66,6 +68,9 @@ STOPS = [
         "longitude": 151.10,
         "route_lines": "Out Of Service,SCO,BMT",
     },
+    # Half a position is no position: the platform decides.
+    {"stop_id": "HALF", "latitude": -34.9, "longitude": None},
+    {"stop_id": "HALF_1", "parent_station": "HALF"},
     {"stop_id": "DEPOT", "route_lines": "Non Revenue"},
     {"stop_id": None},
 ]
@@ -158,6 +163,12 @@ def _train_rows() -> list[dict[str, Any]]:
         update("shortened", "09:00", "09:10", **no_delay),
         update("in_stop_row", "08:00", "08:10"),
         update("in_stop_row", "08:30", "08:40", trip_schedule_relationship="CANCELED"),
+        # The delay of the cancelled row itself is not used after the return.
+        update("back", "08:30", "08:40", trip_schedule_relationship="CANCELED"),
+        update("back", "09:00", "09:10", **no_delay),
+        update("cancelled_no_arrival", "07:50", "07:55"),
+        update("cancelled_no_arrival", "08:20", None, **no_delay),
+        cancel("cancelled_no_arrival", at("08:30"), "CANCELED"),
         *(update(f"message_{x}", "08:00", "08:10") for x in MESSAGES),
         *(cancel(f"message_{x}", at("08:30"), x) for x in MESSAGES),
         # The same trip on two service dates, cancelled on one of them
@@ -365,6 +376,7 @@ def test_cancellation_is_decided_per_stop(lake: Path, trains: dict) -> None:
         ("cancelled", 22, "CBD"),
         ("shortened", 22, "PAR"),
         ("in_stop_row", 22, "CBD"),
+        ("cancelled_no_arrival", 22, "CBD"),
         ("first_day", 21, "CBD"),
         ("second_day", 22, "CBD"),
     }
@@ -373,6 +385,10 @@ def test_cancellation_is_decided_per_stop(lake: Path, trains: dict) -> None:
             assert row["latest_observed_delay_seconds"] is None
             assert row["delay_snapshot_ts_utc"] is None
             assert row["is_delayed_gt_5min"] is None
+            assert row["prediction_lead_minutes"] is None
+    assert trains["cancelled_no_arrival"]["arrival_time_utc"] is None
+    assert trains["cancelled_no_arrival"]["event_ts_utc"] == at("08:20")
+    assert trains["back"]["latest_observed_delay_seconds"] is None
     # The stop came back without a new delay: the old one is not used.
     assert trains["shortened"]["latest_observed_delay_seconds"] is None
     assert trains["reinstated"]["latest_observed_delay_seconds"] == 60
@@ -442,6 +458,8 @@ def test_corridors(lake: Path) -> None:
         # On its own, GROUP_2 is nearer to Parramatta and has no T line.
         "GROUP_1": "SYD_CBD",
         "GROUP_2": "SYD_CBD",
+        "HALF": "SYD_CBD",
+        "HALF_1": "SYD_CBD",
         "DEPOT": OUTSIDE,
     }
     assert {stop: row["route_line"] for stop, row in stations.items()} == {
@@ -452,8 +470,11 @@ def test_corridors(lake: Path) -> None:
         "KM_45_1": "T1",
         "GROUP_1": "T3",
         "GROUP_2": "BMT",
+        "HALF": "T1",
+        "HALF_1": "T1",
         "DEPOT": None,
     }
+    assert (stations["HALF"]["lat"], stations["HALF"]["lon"]) == (None, None)
     assert stations["GROUP_1"]["station_id"] == "GROUP"
     assert stations["CBD"]["station_id"] == "CBD"
     assert stations["KM_45_1"]["distance_to_corridor_km"] == pytest.approx(45.1)
@@ -477,6 +498,22 @@ def test_daylight_saving_days(lake: Path, weather: dict, view: dict) -> None:
     assert weather[first]["time_key"] == weather[second]["time_key"] == 4
     assert view["april_first_pass"]["rain_mm"] == 0.0
     assert view["april_second_pass"]["rain_mm"] == 3.0
+
+
+def test_rerun_in_another_time_zone_changes_nothing(
+    lake: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The data includes both days on which daylight saving changes."""
+    shutil.copytree(lake, tmp_path / "lake")
+    monkeypatch.setenv("TZ", "America/New_York")
+    gs.build_gold(lake.parent / "bronze", tmp_path / "lake")
+    gs.assert_same_gold(lake, tmp_path / "lake")
+
+
+def test_independent_calculation_agrees(lake: Path, history: Path) -> None:
+    """The synthetic cases are rarer than anything in the real fixture."""
+    for root in (lake.parent, history.parent):
+        assert differences(root / "bronze", root / "lake") == {}
 
 
 def test_hazard_hours(lake: Path) -> None:
@@ -554,7 +591,14 @@ def _history_stops() -> list[list[dict[str, Any]]]:
             {"stop_id": "CLOSED"},
         ],
         [parent, after, steady, renamed, {"stop_id": "RETURNS"}, {"stop_id": "CLOSED"}],
-        [parent, after, steady, renamed, {"stop_id": "RETURNS"}],
+        # Another parent station, which is not a tracked column.
+        [
+            parent,
+            after,
+            steady | {"parent_station": "PARENT"},
+            renamed,
+            {"stop_id": "RETURNS"},
+        ],
     ]
 
 
@@ -572,6 +616,10 @@ def _write_history(bronze: Path, captures: slice = slice(None)) -> None:
 def history(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("history")
     _write_history(root / "bronze")
+    # Only for the independent calculation, which needs rows in every source.
+    hour = s.utc("2026-12-18T02:00")
+    s.write_batch(root / "bronze", c.RAW_WEATHER, CAPTURES[1], [s.weather_row(hour)])
+    s.write_batch(root / "bronze", c.RAW_HAZARDS, CAPTURES[1], [s.hazard_row(hour)])
     gs.write_trains(
         root / "bronze",
         [
@@ -603,6 +651,11 @@ def test_station_versions(history: Path) -> None:
         "RETURNS": [(one, two), (three, None)],
         "CLOSED": [(one, four)],
     }
+
+
+def test_untracked_columns_come_from_the_last_capture(history: Path) -> None:
+    [row] = [r for r in gs.read(history, g.DIM_STATION) if r["stop_id"] == "STEADY"]
+    assert row["station_id"] == "PARENT"
 
 
 def test_station_key_cuts_microseconds(history: Path) -> None:
