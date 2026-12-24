@@ -1,0 +1,445 @@
+"""Gold tables on real data, bad input, reruns and storage format.
+
+The expected numbers of the real fixture were calculated twice, with SQL and with
+pandas, before the pipeline existed.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections import Counter
+from collections.abc import Callable
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+import pytest
+
+deltalake = pytest.importorskip("deltalake")
+pytest.importorskip("dbt.version")
+
+from src.quality import contracts as c  # noqa: E402
+from src.quality import gold_contracts as g  # noqa: E402
+from src.transform import gold_delta_writer as writer  # noqa: E402
+from src.transform.delta_tables import arrow_schema  # noqa: E402
+from tests import gold_support as gs  # noqa: E402
+from tests import silver_support as s  # noqa: E402
+from tests.gold_independent_check import differences  # noqa: E402
+
+pytestmark = pytest.mark.transform
+
+SILVER_TABLES = tuple(s.all_output_tables())
+
+
+# --- Real fixture ------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def real(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Folder with `bronze`, `lake` and the row counts that were returned."""
+    root = tmp_path_factory.mktemp("real")
+    gs.fixture_bronze(root / "bronze")
+    s.build_silver(root / "bronze", root / "lake")
+    assert {path.name for path in (root / "lake").iterdir()} == set(SILVER_TABLES)
+    counts = gs.build_gold(root / "bronze", root / "lake")
+    assert counts == {
+        g.DIM_DATE: 1461,
+        g.DIM_TIME_HOUR: 48,
+        g.DIM_STATION: 1213,
+        g.FACT_WEATHER: 384,
+        g.FACT_TRAINS: 3126,
+        g.FACT_HAZARDS: 809,
+        g.VIEW_RAIN_DELAY: 202,
+    }
+    return root
+
+
+def test_real_trains(real: Path) -> None:
+    trains = gs.read(real / "lake", g.FACT_TRAINS)
+    assert sum(t["latest_observed_delay_seconds"] is not None for t in trains) == 2285
+    assert sum(t["service_group"] == "NON_PASSENGER" for t in trains) == 109
+    assert sum(t["is_stop_skipped"] for t in trains) == 1
+    assert sum(t["is_cancelled"] for t in trains) == 0
+    assert sum(t["is_in_on_time_rate"] for t in trains) == 2029
+    stations = {r["station_sk"]: r for r in gs.read(real / "lake", g.DIM_STATION)}
+    corridors = Counter(stations[t["station_sk"]]["corridor_code"] for t in trains)
+    assert corridors == {
+        "SYD_CBD": 910,
+        "SYD_PARRAMATTA": 757,
+        "SYD_HORNSBY": 234,
+        "SYD_CAMPBELLTOWN": 225,
+        c.OUTSIDE_CORRIDOR_CODE: 1000,
+    }
+    # Every snapshot is older than the only station capture.
+    assert all(
+        t["latest_snapshot_ts_utc"] < stations[t["station_sk"]]["valid_from_utc"]
+        for t in trains
+    )
+
+
+def test_real_weather_hazards_and_view(real: Path) -> None:
+    weather = gs.read(real / "lake", g.FACT_WEATHER)
+    assert sum(w["is_forecast"] for w in weather) == 48
+    assert sum(w["rain_mm"] is None for w in weather) == 4
+    hazards = gs.read(real / "lake", g.FACT_HAZARDS)
+    assert len({h["hazard_id"] for h in hazards}) == 16
+    assert sum(h["was_captured"] for h in hazards) == 25
+    view = gs.read(real / "lake", g.VIEW_RAIN_DELAY)
+    assert sum(v["rain_mm"] > 0 for v in view) == 8
+
+
+def test_real_station_corridors(real: Path) -> None:
+    """ADR-002 section 2.2: numbers of stations, and stations close to a limit."""
+    stations = gs.read(real / "lake", g.DIM_STATION)
+    assert all(r["is_current"] for r in stations)
+    by_corridor = {(r["station_id"], r["corridor_code"]) for r in stations}
+    assert Counter(corridor for _, corridor in by_corridor) == {
+        "SYD_CBD": 62,
+        "SYD_PARRAMATTA": 63,
+        "SYD_HORNSBY": 20,
+        "SYD_CAMPBELLTOWN": 15,
+        c.OUTSIDE_CORRIDOR_CODE: 217,
+    }
+    expected = {
+        "Central": "SYD_CBD",
+        "Strathfield": "SYD_CBD",
+        "Penrith": "SYD_PARRAMATTA",
+        "Richmond": "SYD_PARRAMATTA",
+        "Wollongong": c.OUTSIDE_CORRIDOR_CODE,
+        "Gosford": c.OUTSIDE_CORRIDOR_CODE,
+        "Springwood": c.OUTSIDE_CORRIDOR_CODE,
+    }
+    for name, corridor in expected.items():
+        found = {
+            r["corridor_code"]
+            for r in stations
+            if r["stop_name"].startswith(f"{name} Station")
+        }
+        assert found == {corridor}, name
+
+
+def test_independent_calculation_agrees(real: Path) -> None:
+    assert differences(real / "bronze", real / "lake") == {}
+
+
+def test_schemas_and_protocol(real: Path) -> None:
+    for table in g.GOLD_TABLES:
+        delta = deltalake.DeltaTable(real / "lake" / table.name)
+        assert delta.protocol().min_reader_version == c.DELTA_READER_VERSION
+        assert delta.protocol().min_writer_version == c.DELTA_WRITER_VERSION
+        assert "timestamp_ntz" not in delta.schema().to_json()
+        # Names, order, types and which columns allow NULL.
+        assert pa.schema(delta.schema().to_arrow()) == arrow_schema(table.columns)
+
+
+def test_rerun_in_another_time_zone_changes_nothing(
+    real: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.copytree(real / "lake", tmp_path / "lake")
+    before = gs.versions(tmp_path / "lake", SILVER_TABLES)
+    monkeypatch.setenv("TZ", "America/New_York")
+    gs.build_gold(real / "bronze", tmp_path / "lake")
+    gs.assert_same_gold(real / "lake", tmp_path / "lake")
+    assert gs.versions(tmp_path / "lake", SILVER_TABLES) == before
+
+
+def test_dates(real: Path) -> None:
+    dates = {r["calendar_date"]: r for r in gs.read(real / "lake", g.DIM_DATE)}
+    assert min(dates) == g.FIRST_DATE and max(dates) == g.LAST_DATE
+    assert date(2024, 2, 29) in dates
+    assert {
+        day: r["public_holiday_name"]
+        for day, r in dates.items()
+        if r["is_nsw_public_holiday"]
+    } == g.NSW_PUBLIC_HOLIDAYS
+    assert date(2026, 8, 3) not in g.NSW_PUBLIC_HOLIDAYS  # Bank Holiday
+    columns = ("financial_year", "financial_quarter", "season", "is_working_day")
+    assert {day: tuple(dates[day][x] for x in columns) for day in EXPECTED_DATES} == (
+        EXPECTED_DATES
+    )
+    thursday = dates[date(2026, 12, 24)]
+    assert (thursday["day_of_week_number"], thursday["day_name"]) == (4, "Thursday")
+    assert (thursday["month_name"], thursday["date_key"]) == ("December", 20261224)
+    assert dates[date(2026, 12, 27)]["day_of_week_number"] == 7
+
+
+EXPECTED_DATES = {
+    date(2026, 6, 30): ("FY2026", 4, "Winter", True),
+    date(2026, 7, 1): ("FY2027", 1, "Winter", True),
+    date(2026, 10, 1): ("FY2027", 2, "Spring", True),
+    date(2026, 12, 24): ("FY2027", 2, "Summer", True),
+    date(2026, 12, 25): ("FY2027", 2, "Summer", False),  # holiday
+    date(2026, 12, 27): ("FY2027", 2, "Summer", False),  # Sunday
+    date(2027, 3, 1): ("FY2027", 3, "Autumn", True),
+    date(2026, 4, 27): ("FY2026", 4, "Autumn", False),  # additional holiday
+}
+
+
+def test_holiday_list() -> None:
+    """A mistyped date would change a weekday or the number per year."""
+    holidays = g.NSW_PUBLIC_HOLIDAYS
+    assert len(holidays) == 47
+    assert Counter(day.year for day in holidays) == {
+        2023: 3,
+        2024: 11,
+        2025: 11,
+        2026: 13,
+        2027: 9,
+    }
+    weekdays = {
+        "Good Friday": 5,
+        "Easter Saturday": 6,
+        "Easter Sunday": 7,
+        "Easter Monday": 1,
+        "King's Birthday": 1,
+        "Labour Day": 1,
+    }
+    for day, name in holidays.items():
+        if name in weekdays:
+            assert day.isoweekday() == weekdays[name], day
+
+
+# --- Bad input ---------------------------------------------------------------
+
+CAPTURED = s.utc("2026-12-18T01:00")
+SEEN = s.utc("2026-12-19T01:10")
+
+
+def _small_bronze(bronze: Path) -> None:
+    gs.write_static(bronze, CAPTURED, [{"stop_id": "S1"}])
+    gs.write_trains(bronze, [gs.train("trip", SEEN, stop_id="S1")])
+    hours = [s.utc("2026-12-19T01:00"), s.utc("2026-12-19T02:00")]
+    s.write_batch(
+        bronze,
+        c.RAW_WEATHER,
+        SEEN + timedelta(hours=12),
+        [s.weather_row(hour) for hour in hours],
+    )
+    s.write_batch(bronze, c.RAW_HAZARDS, SEEN, [s.hazard_row(hours[0])])
+
+
+@pytest.fixture(scope="module")
+def small(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("small")
+    _small_bronze(root / "bronze")
+    counts = gs.build(root / "bronze", root / "lake")
+    assert counts[g.VIEW_RAIN_DELAY] == 1
+    return root
+
+
+def _change_silver(lake: Path, table: str, sql: str) -> None:
+    """Replace a Silver table by the result of a query on it."""
+    con = gs.open_tables(lake, [table])
+    rows = con.execute(sql.format(table)).to_arrow_table()
+    columns = s.all_output_tables()[table]
+    deltalake.write_deltalake(
+        lake / table, rows.cast(arrow_schema(columns)), mode="overwrite"
+    )
+
+
+def _static_files(bronze: Path) -> list[Path]:
+    return [path for path in bronze.rglob("*static_stops*") if path.is_file()]
+
+
+def _remove_payload(bronze: Path, lake: Path) -> None:
+    next(path for path in _static_files(bronze) if path.suffix == ".gz").unlink()
+
+
+def _remove_static(bronze: Path, lake: Path) -> None:
+    for path in _static_files(bronze):
+        path.unlink()
+
+
+def _replace_used_capture(bronze: Path, lake: Path) -> None:
+    _remove_static(bronze, lake)
+    gs.write_static(bronze, CAPTURED + timedelta(days=1), [{"stop_id": "S1"}])
+
+
+def _later_capture(stops: list[dict], routes: dict | None = None) -> Callable:
+    def change(bronze: Path, lake: Path) -> None:
+        gs.write_static(bronze, CAPTURED + timedelta(days=1), stops, routes)
+
+    return change
+
+
+def _silver(table: str, sql: str) -> Callable:
+    return lambda bronze, lake: _change_silver(lake, table, sql)
+
+
+BAD_INPUT = {
+    "no payload": (_remove_payload, "payload"),
+    "no static capture": (_remove_static, "static GTFS"),
+    "used capture is gone": (_replace_used_capture, "capture"),
+    "capture without lines": (
+        _later_capture([{"stop_id": "S1", "route_lines": None}]),
+        "route_lines",
+    ),
+    "station without position": (
+        _later_capture(
+            [{"stop_id": "S1"}, {"stop_id": "S2", "latitude": None, "longitude": None}]
+        ),
+        "position",
+    ),
+    "route without a name": (
+        _later_capture([{"stop_id": "S1"}], {"T1_a": ("", "")}),
+        "route",
+    ),
+    "unknown route": (
+        _silver(c.SILVER_TRAINS, "SELECT * REPLACE ('X' AS route_id) FROM {}"),
+        "route",
+    ),
+    "no route": (
+        _silver(c.SILVER_TRAINS, "SELECT * REPLACE (NULL AS route_id) FROM {}"),
+        "route",
+    ),
+    "date after dim_date": (
+        _silver(
+            c.SILVER_WEATHER,
+            "SELECT * REPLACE (event_ts_utc + INTERVAL 1 YEAR AS event_ts_utc) FROM {}",
+        ),
+        "dim_date",
+    ),
+    **{
+        f"{table} became empty": (
+            _silver(table, "SELECT * FROM {} WHERE false"),
+            "empty",
+        )
+        for table in (c.SILVER_WEATHER, c.SILVER_TRAINS, c.SILVER_HAZARDS)
+    },
+}
+
+
+@pytest.mark.parametrize("case", BAD_INPUT)
+def test_bad_input_raises_before_any_write(
+    small: Path, tmp_path: Path, case: str
+) -> None:
+    change, message = BAD_INPUT[case]
+    for folder in ("bronze", "lake"):
+        shutil.copytree(small / folder, tmp_path / folder)
+    change(tmp_path / "bronze", tmp_path / "lake")
+    before = gs.versions(tmp_path / "lake")
+    assert len(before) == len(g.GOLD_TABLES)
+    with pytest.raises(ValueError, match=message):
+        gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
+    assert gs.versions(tmp_path / "lake") == before
+
+
+def test_missing_silver_raises(small: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="build Silver first"):
+        gs.build_gold(small / "bronze", tmp_path / "lake")
+    assert not (tmp_path / "lake").exists()
+
+
+def test_failed_dbt_test_raises_before_any_write(small: Path, tmp_path: Path) -> None:
+    """The same stop twice in one capture gives two current versions."""
+    for folder in ("bronze", "lake"):
+        shutil.copytree(small / folder, tmp_path / folder)
+    twice = [{"stop_id": "S1"}, {"stop_id": "S1", "stop_name": "Other"}]
+    gs.write_static(tmp_path / "bronze", CAPTURED + timedelta(days=1), twice)
+    before = gs.versions(tmp_path / "lake")
+    with pytest.raises(RuntimeError, match="dbt build failed"):
+        gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
+    assert gs.versions(tmp_path / "lake") == before
+
+
+def test_null_in_required_column_raises_before_any_write(
+    small: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.copytree(small / "lake", tmp_path / "lake")
+    before = gs.versions(tmp_path / "lake")
+    run_dbt = writer.run_dbt
+
+    def run_and_damage(database: Path, *args: object, **kwargs: object) -> None:
+        run_dbt(database, *args, **kwargs)
+        with duckdb.connect(str(database)) as con:
+            con.execute(f"UPDATE {g.VIEW_RAIN_DELAY} SET rain_band = NULL")
+
+    monkeypatch.setattr(writer, "run_dbt", run_and_damage)
+    with pytest.raises(RuntimeError, match="NULL in required columns"):
+        gs.build_gold(small / "bronze", tmp_path / "lake")
+    assert gs.versions(tmp_path / "lake") == before
+
+
+def test_unreadable_delta_protocol_raises(small: Path, tmp_path: Path) -> None:
+    lake = tmp_path / "lake"
+    for table in SILVER_TABLES:
+        shutil.copytree(small / "lake" / table, lake / table)
+    deltalake.DeltaTable.create(
+        lake / g.DIM_DATE,
+        schema=arrow_schema(g.DIM_DATE_COLUMNS),
+        configuration={"delta.enableDeletionVectors": "true"},
+    )
+    with pytest.raises(RuntimeError, match="reader version 3"):
+        gs.build_gold(small / "bronze", lake)
+    assert list(gs.versions(lake)) == [g.DIM_DATE]
+
+
+# --- Empty sources, corrections and interrupted runs -------------------------
+
+
+def test_empty_sources_give_empty_tables(tmp_path: Path) -> None:
+    gs.write_static(tmp_path / "bronze", CAPTURED, [{"stop_id": "S1"}])
+    counts = gs.build(tmp_path / "bronze", tmp_path / "lake")
+    assert counts == {
+        g.DIM_DATE: 1461,
+        g.DIM_TIME_HOUR: 48,
+        g.DIM_STATION: 1,
+        g.FACT_WEATHER: 0,
+        g.FACT_TRAINS: 0,
+        g.FACT_HAZARDS: 0,
+        g.VIEW_RAIN_DELAY: 0,
+    }
+    for table in g.GOLD_TABLES:
+        schema = deltalake.DeltaTable(tmp_path / "lake" / table.name).schema()
+        assert [f.name for f in schema.fields] == [x.name for x in table.columns]
+    # The sources arrive later.
+    _small_bronze(tmp_path / "bronze")
+    assert gs.build(tmp_path / "bronze", tmp_path / "lake")[g.VIEW_RAIN_DELAY] == 1
+
+
+def test_trip_removed_from_silver_leaves_gold(small: Path, tmp_path: Path) -> None:
+    for folder in ("bronze", "lake"):
+        shutil.copytree(small / folder, tmp_path / folder)
+    _change_silver(
+        tmp_path / "lake",
+        c.SILVER_TRAINS,
+        "SELECT * REPLACE ('corrected' AS trip_id) FROM {}",
+    )
+    gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
+    for table in (g.FACT_TRAINS, g.VIEW_RAIN_DELAY):
+        trips = [row["trip_id"] for row in gs.read(tmp_path / "lake", table)]
+        assert trips == ["corrected"]
+
+
+def test_next_run_repairs_an_interrupted_run(
+    small: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lake = tmp_path / "lake"
+    for table in SILVER_TABLES:
+        shutil.copytree(small / "lake" / table, lake / table)
+    write_table = writer._write_table
+
+    def fail_at_trains(con: object, root: Path, table: g.GoldTable) -> int:
+        if table.name == g.FACT_TRAINS:
+            raise OSError("disk full")
+        return write_table(con, root, table)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_write_table", fail_at_trains)
+        with pytest.raises(OSError, match="disk full"):
+            gs.build_gold(small / "bronze", lake)
+    assert gs.read(lake, g.FACT_TRAINS) == []
+    gs.build_gold(small / "bronze", lake)
+    gs.assert_same_gold(small / "lake", lake)
+
+
+def test_stored_rows_are_checked(
+    small: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lake = tmp_path / "lake"
+    for table in SILVER_TABLES:
+        shutil.copytree(small / "lake" / table, lake / table)
+    monkeypatch.setattr(writer, "_merge", lambda *_: None)
+    with pytest.raises(RuntimeError, match="dim_date"):
+        gs.build_gold(small / "bronze", lake)

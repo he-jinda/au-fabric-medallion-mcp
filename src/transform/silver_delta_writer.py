@@ -8,9 +8,6 @@ and checks that every Bronze row is accounted for (ADR-003).
 from __future__ import annotations
 
 import argparse
-import json
-import os
-import subprocess
 import sys
 import tempfile
 import uuid
@@ -26,7 +23,6 @@ from deltalake import DeltaTable, write_deltalake
 from src.quality.contracts import (
     AUDIT_COLUMNS,
     AUDIT_PIPELINE_RUNS,
-    DELTA_READER_VERSION,
     QUARANTINE_COLUMNS,
     RAW_HAZARDS,
     RAW_STATIC_STOPS,
@@ -35,31 +31,26 @@ from src.quality.contracts import (
     SESSION_TIMEZONE,
     SILVER_QUARANTINE,
     SOURCES,
-    TIMESTAMP_TYPE,
     BatchReconciliation,
-    Column,
     SilverRunResult,
     SourceContract,
 )
 from src.transform.bronze_batches import BronzeBatch, find_batches
+from src.transform.dbt_runner import run_dbt
+from src.transform.delta_tables import (
+    arrow_schema,
+    check_protocols,
+    create_table,
+    query,
+    read_columns,
+)
 from src.transform.weather_anomalies import write_anomaly_batch
-
-DBT_PROJECT_DIR = Path(__file__).resolve().parents[2] / "transform"
 
 # dbt model that holds every row of a source with its `rule_failed`.
 VALIDATED_MODELS = {
     RAW_WEATHER: "stg_weather_hourly_validated",
     RAW_TRAINS: "stg_train_trip_updates_validated",
     RAW_HAZARDS: "stg_traffic_hazards_validated",
-}
-
-_ARROW_TYPES = {
-    "VARCHAR": pa.string(),
-    "DOUBLE": pa.float64(),
-    "BIGINT": pa.int64(),
-    "BOOLEAN": pa.bool_(),
-    "DATE": pa.date32(),
-    TIMESTAMP_TYPE: pa.timestamp("us", tz="UTC"),
 }
 
 
@@ -97,7 +88,11 @@ def build_silver(
         # The stop list has no Silver table, but without one of its files valid
         # train rows would be rejected and deleted from Silver.
         find_batches(roots, RAW_STATIC_STOPS)
-        _check_protocols(lakehouse_root)
+        check_protocols(
+            lakehouse_root,
+            [source.silver_table for source in SOURCES]
+            + [SILVER_QUARANTINE, AUDIT_PIPELINE_RUNS],
+        )
 
         database = work_dir / "silver.duckdb"
         _run_dbt(bronze_root, anomaly_root, database)
@@ -109,35 +104,13 @@ def build_silver(
 
 
 def _run_dbt(bronze_root: Path, anomaly_root: Path | None, database: Path) -> None:
-    """Run `dbt build` in its own process; failed dbt tests raise RuntimeError."""
-    dbt_vars = {
-        "bronze_root": bronze_root.as_posix(),
-        "extra_bronze_root": anomaly_root.as_posix() if anomaly_root else None,
-    }
-    command = [
-        sys.executable,
-        "-m",
-        "dbt.cli.main",
-        "build",
-        f"--project-dir={DBT_PROJECT_DIR}",
-        f"--profiles-dir={DBT_PROJECT_DIR}",
-        f"--target-path={database.parent / 'target'}",
-        f"--log-path={database.parent / 'logs'}",
-        f"--vars={json.dumps(dbt_vars)}",
-        "--no-use-colors",
-        "--no-version-check",
-    ]
-    env = os.environ | {"SILVER_DUCKDB_PATH": str(database), "PYTHONUTF8": "1"}
-    result = subprocess.run(
-        command,
-        env=env,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
+    run_dbt(
+        database,
+        {
+            "bronze_root": bronze_root.as_posix(),
+            "extra_bronze_root": anomaly_root.as_posix() if anomaly_root else None,
+        },
     )
-    if result.returncode != 0:
-        raise RuntimeError(f"dbt build failed:\n{result.stdout}\n{result.stderr}")
 
 
 def _write_tables(
@@ -148,14 +121,14 @@ def _write_tables(
 ) -> list[BatchReconciliation]:
     """Write quarantine, reconcile, then write Silver and finally the audit rows."""
     for source in SOURCES:
-        _create_table(lakehouse_root / source.silver_table, source.columns)
+        create_table(lakehouse_root / source.silver_table, source.columns)
     quarantine_path = lakehouse_root / SILVER_QUARANTINE
     audit_path = lakehouse_root / AUDIT_PIPELINE_RUNS
-    _create_table(quarantine_path, QUARANTINE_COLUMNS)
-    _create_table(audit_path, AUDIT_COLUMNS)
+    create_table(quarantine_path, QUARANTINE_COLUMNS)
+    create_table(audit_path, AUDIT_COLUMNS)
 
     for source_table, source_batches in batches.items():
-        rejected = _query(
+        rejected = query(
             con,
             f"SELECT * FROM {SILVER_QUARANTINE} WHERE source_table = '{source_table}'",
             QUARANTINE_COLUMNS,
@@ -192,7 +165,7 @@ def _write_tables(
             audit_path,
             source_table,
             source_batches,
-            pa.Table.from_pylist(audit_rows, schema=_arrow_schema(AUDIT_COLUMNS)),
+            pa.Table.from_pylist(audit_rows, schema=arrow_schema(AUDIT_COLUMNS)),
         )
     return reconciliations
 
@@ -203,7 +176,7 @@ def _reconcile(
     batches: dict[str, list[BronzeBatch]],
 ) -> list[BatchReconciliation]:
     """Compare Bronze files, accepted rows and the stored quarantine table."""
-    stored = _read_columns(quarantine_path, ["source_table", "_batch_id"])
+    stored = read_columns(quarantine_path, ["source_table", "_batch_id"])
     quarantined = Counter(
         zip(
             stored.column("source_table").to_pylist(),
@@ -264,7 +237,7 @@ def _merge_silver(
     (
         DeltaTable(lakehouse_root / source.silver_table)
         .merge(
-            _query(con, f"SELECT * FROM {source.silver_table}", source.columns),
+            query(con, f"SELECT * FROM {source.silver_table}", source.columns),
             predicate=" AND ".join(f"t.{key} = s.{key}" for key in source.merge_key),
             source_alias="s",
             target_alias="t",
@@ -296,7 +269,7 @@ def _check_silver(
     keys = ", ".join(source.merge_key)
     con.register(
         "stored",
-        _read_columns(
+        read_columns(
             lakehouse_root / source.silver_table, [*source.merge_key, "_batch_id"]
         ),
     )
@@ -329,45 +302,6 @@ def _check_silver(
             f"{source.silver_table} does not match the accepted keys: "
             f"{duplicates} duplicate, {missing} missing, {unexpected} unexpected"
         )
-
-
-def _check_protocols(lakehouse_root: Path) -> None:
-    """Refuse stored tables that Power BI Direct Lake cannot read (ADR-003)."""
-    tables = [source.silver_table for source in SOURCES]
-    for table in (*tables, SILVER_QUARANTINE, AUDIT_PIPELINE_RUNS):
-        path = lakehouse_root / table
-        if not DeltaTable.is_deltatable(str(path)):
-            continue
-        version = DeltaTable(path).protocol().min_reader_version
-        if version != DELTA_READER_VERSION:
-            raise RuntimeError(
-                f"{table} has Delta reader version {version}, "
-                f"expected {DELTA_READER_VERSION}"
-            )
-
-
-def _create_table(path: Path, columns: Sequence[Column]) -> None:
-    """Create an empty Delta table unless it already exists."""
-    path.mkdir(parents=True, exist_ok=True)
-    DeltaTable.create(path, schema=_arrow_schema(columns), mode="ignore")
-
-
-def _arrow_schema(columns: Sequence[Column]) -> pa.Schema:
-    return pa.schema(
-        [pa.field(c.name, _ARROW_TYPES[c.sql_type], c.nullable) for c in columns]
-    )
-
-
-def _query(
-    con: duckdb.DuckDBPyConnection, sql: str, columns: Sequence[Column]
-) -> pa.Table:
-    """Run a query and return the contract's columns, in order and typed."""
-    names = [column.name for column in columns]
-    return con.execute(sql).to_arrow_table().select(names).cast(_arrow_schema(columns))
-
-
-def _read_columns(path: Path, columns: list[str]) -> pa.Table:
-    return DeltaTable(path).to_pyarrow_table(columns=columns, engine="datafusion")
 
 
 def _batch_id_list(batches: list[BronzeBatch]) -> str:

@@ -23,7 +23,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 ---
 
 ## 3. Current Project Status
-- **Active Phase**: `Phase 2 — dbt-duckdb / Delta Lake Medallion & Quarantine` (Silver done, Gold next)
+- **Active Phase**: `Phase 2 — dbt-duckdb / Delta Lake Medallion & Quarantine` (Silver and Gold built, end-of-phase review next)
 - **Completed**:
   - [x] **Phase 0**: Architecture blueprint (`docs/PLAN.md`), AI governance (`AGENTS.md`, `skills/`, `CLAUDE.md`, `GEMINI.md`), and A/B benchmark rubric (`docs/BENCHMARK.md`).
   - [x] **Phase 1 – 1.7**: Dual Bronze ingestion (Open-Meteo + TfNSW Trains/Hazards/Static GTFS), isolated `data-snapshots` branch with `.gz` replay archives & JSON run manifests, oversampled 59-slot cron with 20-min manifest-driven fail-open cadence gate & alarms, daily freshness/completeness health check, MIT `LICENSE` + `README.md` CC BY 4.0 data attribution, `ADR-001` & `ADR-002`, and `27/27` ingestion `pytest` passing.
@@ -31,8 +31,9 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Data contract & CI**: `src/quality/contracts.py` with consistency tests, and `ci_tests.yml` (`ruff` + lean and dev `pytest` on push / PR to `main`).
   - [x] **Black-box acceptance tests frozen**: `tests/test_silver_acceptance.py` (normal cases) and `tests/test_silver_adversarial.py` (adversarial cases), each reviewed by the other model.
   - [x] **Silver & A/B benchmark**: Silver, quarantine and audit Delta tables (`src/transform/`, `transform/`); results in `docs/BENCHMARK.md`.
+  - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
 - **Next Up (Phase 2 – 4)**:
-  - [ ] Implement Gold Star Schema (`dim_date` AU FY, `dim_time_hour`, `dim_station_scd2` via window-function `dbt` model over `snapshot_ts_utc`).
+  - [ ] End-of-phase check of Phase 2 (`skills/phase-review/SKILL.md`).
   - [ ] Build strictly read-only `FastMCP` QA server, Fabric validation, and Power BI PBIP/TMDL interactive report.
 
 ---
@@ -68,8 +69,9 @@ python -m src.ingestion.tfnsw_hazards_extractor
 python -m src.ingestion.tfnsw_static_stops_extractor
 python -m src.ingestion.cadence --bronze-root data/bronze --table-name raw_tfnsw_train_trip_updates --min-interval-minutes 20
 
-# Phase 2: build the Silver, quarantine and audit Delta tables
-python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/silver
+# Phase 2: build the Silver, quarantine and audit Delta tables, then Gold from them
+python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
+python -m src.transform.gold_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 
 # Test suite & read-only MCP QA server (Phase 3+)
 pytest -n auto --dist worksteal   # needs requirements-dev.txt; plain `pytest` also works

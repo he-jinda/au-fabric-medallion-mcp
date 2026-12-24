@@ -84,18 +84,22 @@ au-fabric-medallion-mcp/
 │   │   ├── tfnsw_hazards_extractor.py
 │   │   └── tfnsw_static_stops_extractor.py
 │   ├── quality/
-│   │   └── contracts.py              # Validation rules, bounds, merge keys & entry-point signatures
+│   │   ├── contracts.py              # Validation rules, bounds, merge keys & entry-point signatures
+│   │   └── gold_contracts.py         # Gold tables, keys, limits & NSW public holidays
 │   └── transform/
 │       ├── bronze_batches.py         # Finds Bronze batches from files and run manifests
+│       ├── dbt_runner.py             # Runs the dbt project in a throwaway DuckDB file
+│       ├── delta_tables.py           # Delta helpers shared by both writers
+│       ├── gold_delta_writer.py      # Gold: input checks, dbt run, MERGE & stored-row checks
 │       ├── silver_delta_writer.py    # Thin dbt + deltalake ACID writer orchestration
 │       └── weather_anomalies.py      # Synthetic anomaly batch (--inject-anomalies)
 ├── transform/                        # dbt-duckdb SQL-first Medallion project (see ADR-003)
 │   ├── dbt_project.yml
 │   ├── profiles.yml                  # Local & Fabric targets pinned to TimeZone: UTC
 │   ├── models/{staging,silver,gold}/ # Includes window-function dim_station_scd2.sql
-│   └── tests/                        # Singular per-batch Bronze == Silver + Quarantine tests
+│   └── tests/                        # Bronze == Silver + Quarantine, and Silver == Gold tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
-├── tests/                            # Ingestion, contract, transform smoke & Silver acceptance tests + real-data fixture
+├── tests/                            # Ingestion, contract, transform smoke & Silver acceptance & Gold tests + real-data fixture
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
@@ -137,7 +141,7 @@ au-fabric-medallion-mcp/
   - `fact_weather_hourly` (grain: corridor × hour)
   - `fact_train_delays` (grain: trip × service_date × stop — rules for the delay, cancelled and skipped stops in `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
   - `fact_traffic_hazards` (grain: hazard event × hour)
-- **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on corridor and UTC hour.
+- **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on corridor and UTC hour. Stored as a Delta table, because Direct Lake reads tables only.
 - **Rules settled for Gold** (2026-12-24):
   - *Line*: take a train's line from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows. Route names are only in the archived static GTFS payloads.
   - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. `rain_mm` therefore comes from the next hour's Silver row (`ADR-002` §2.3).

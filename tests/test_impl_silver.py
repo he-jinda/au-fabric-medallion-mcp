@@ -28,11 +28,13 @@ from src.ingestion.base_extractor import to_sydney_iso  # noqa: E402
 from src.quality import contracts as c  # noqa: E402
 from src.transform import silver_delta_writer as writer  # noqa: E402
 from src.transform.bronze_batches import find_batches  # noqa: E402
+from src.transform.dbt_runner import DBT_PROJECT_DIR  # noqa: E402
+from src.transform.delta_tables import arrow_schema  # noqa: E402
 
 pytestmark = pytest.mark.transform
 
 FIXTURE = Path(__file__).parent / "fixtures" / "bronze"
-MODELS = writer.DBT_PROJECT_DIR / "models"
+MODELS = DBT_PROJECT_DIR / "models"
 T0 = datetime(2026, 12, 20, 1, 0, tzinfo=UTC)
 PREFIX = {
     c.RAW_WEATHER: "open_meteo",
@@ -127,7 +129,7 @@ def read(lakehouse: Path, table: str) -> list[dict[str, Any]]:
 
 def test_dbt_bounds_match_the_contract() -> None:
     project = yaml.safe_load(
-        (writer.DBT_PROJECT_DIR / "dbt_project.yml").read_text(encoding="utf-8")
+        (DBT_PROJECT_DIR / "dbt_project.yml").read_text(encoding="utf-8")
     )
     for name in (
         "TEMPERATURE_C",
@@ -433,7 +435,7 @@ def test_unreadable_delta_protocol_raises_before_any_write(tmp_path: Path) -> No
     write_batch(bronze, c.RAW_WEATHER, [{}])
     deltalake.DeltaTable.create(
         lake / c.AUDIT_PIPELINE_RUNS,
-        schema=writer._arrow_schema(c.AUDIT_COLUMNS),
+        schema=arrow_schema(c.AUDIT_COLUMNS),
         configuration={"delta.enableDeletionVectors": "true"},
     )
     with pytest.raises(RuntimeError, match="reader version 3"):
@@ -450,8 +452,8 @@ def test_dbt_on_its_own_leaves_no_database_file(tmp_path: Path) -> None:
         "-m",
         "dbt.cli.main",
         "build",
-        f"--project-dir={writer.DBT_PROJECT_DIR}",
-        f"--profiles-dir={writer.DBT_PROJECT_DIR}",
+        f"--project-dir={DBT_PROJECT_DIR}",
+        f"--profiles-dir={DBT_PROJECT_DIR}",
         f"--target-path={tmp_path / 'target'}",
         f"--log-path={tmp_path / 'logs'}",
         f"--vars={json.dumps({'bronze_root': FIXTURE.as_posix()})}",

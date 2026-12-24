@@ -1,0 +1,151 @@
+version: 2
+
+sources:
+  - name: gold_input
+    description: Loaded by src/transform/gold_delta_writer.py before dbt starts.
+    schema: gold_input
+    tables:
+      - name: silver_weather_hourly
+      - name: silver_train_delays
+      - name: silver_traffic_hazards
+      - name: silver_quarantine
+      - name: audit_pipeline_runs
+      - name: static_stops
+        description: Every stop of every static GTFS capture.
+      - name: route_lines
+        description: Newest line name of every route in the archived payloads.
+      - name: corridors
+        description: Weather corridor centres from contracts.py.
+      - name: nsw_public_holidays
+        description: Holiday list from gold_contracts.py.
+
+models:
+  - name: stg_station_captures
+    description: Every stop of every capture, with the corridor of its station.
+    data_tests:
+      # A stop listed twice would get two current versions.
+      - unique_combination:
+          arguments:
+            columns: [captured_ts_utc, stop_id]
+  - name: stg_trip_cancellations
+    description: Last cancellation per trip and service date.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [trip_id, service_date]
+
+  - name: dim_date
+    description: Sydney calendar with Australian financial years and NSW holidays.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+      - name: season
+        data_tests:
+          - accepted_values:
+              arguments: {values: [Summer, Autumn, Winter, Spring]}
+
+  - name: dim_time_hour
+    description: Half hours of the day with their commute band.
+    columns:
+      - name: time_key
+        data_tests: [unique, not_null]
+      - name: commute_band
+        data_tests:
+          - accepted_values:
+              arguments: {values: [AM_PEAK, PM_PEAK, OFF_PEAK]}
+
+  - name: dim_station_scd2
+    description: Stops with their station and weather corridor, one row per version.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [stop_id, valid_from_utc]
+    columns:
+      - name: station_sk
+        data_tests: [unique, not_null]
+      - name: corridor_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: &corridors
+                values:
+                  - SYD_CBD
+                  - SYD_PARRAMATTA
+                  - SYD_HORNSBY
+                  - SYD_CAMPBELLTOWN
+                  - OUTSIDE_SYD_CORRIDORS
+
+  - name: fact_weather_hourly
+    description: >
+      Weather of each corridor and hour. rain_mm is the rain that fell during the
+      hour; the Open-Meteo website shows it one hour later.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [corridor_code, event_ts_utc]
+    columns:
+      - name: corridor_code
+        data_tests:
+          - accepted_values:
+              arguments: *corridors
+      - name: date_key
+        data_tests: &to_date
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: time_key
+        data_tests: &to_time
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_time_hour'), field: time_key}
+      - name: rain_band
+        data_tests:
+          - accepted_values:
+              arguments: {values: [NONE, LIGHT, MODERATE_PLUS]}
+
+  - name: fact_train_delays
+    description: Last known state of each train at each stop and service date.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [trip_id, service_date, stop_id]
+    columns:
+      - name: station_sk
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_station_scd2'), field: station_sk}
+      - name: date_key
+        data_tests: *to_date
+      - name: time_key
+        data_tests: *to_time
+      - name: line_code
+        data_tests: [not_null]
+      - name: service_group
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [SUBURBAN, INTERCITY, NON_PASSENGER]}
+
+  - name: fact_traffic_hazards
+    description: Open road hazards by hour. Compare hours only where was_captured.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [hazard_id, event_ts_utc]
+    columns:
+      - name: date_key
+        data_tests: *to_date
+      - name: time_key
+        data_tests: *to_time
+      - name: corridor_code
+        data_tests:
+          - accepted_values:
+              arguments: *corridors
+
+  - name: vw_rain_vs_train_delay_impact
+    description: Trains in the on-time rate with the observed weather of their hour.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [trip_id, service_date, stop_id]
