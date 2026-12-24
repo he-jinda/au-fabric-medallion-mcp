@@ -16,11 +16,11 @@ Run this when the last task of a phase is merged, and before work on the next ph
 
 ## 2. Fix
 - Fix defects, outdated text and slow steps on the branch, each defect with a regression test.
-- Do not change frozen files, accepted ADRs, the scope of v1 or the engine. Propose these to the project lead.
+- Do not change frozen files, accepted ADRs, the scope of v1 or the engine. Propose these to the project lead. Skill edits on the branch are proposals until the lead approves them.
 - Reproduce every finding before calling it a defect.
 
 ## 3. Review by a different AI model
-- Send the diff and a self-contained brief to a different model: what changed, what to check, how to run the tests, and what was not verified.
+- Send the diff and a self-contained brief to a different model: what changed, what to check, how to run the tests, and what was not verified. Ask for `Must fix` / `Should fix` / `Note` with evidence, and give the reviewer a read-only way to query the real data.
 - When a command-line tool can run that model, start it directly, in a new conversation, on an isolated copy without a remote. Allow only the commands it needs, never skip permission checks, and check the quota first. If it cannot run now, give the project lead a ready-to-paste prompt.
 - Reproduce its findings, fix the valid ones, and ask for one recheck in the same conversation. If findings remain after that recheck, take them to the project lead.
 

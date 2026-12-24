@@ -141,7 +141,7 @@ au-fabric-medallion-mcp/
 - **Points to settle in the Gold specification** (measured on `data-snapshots` @ `487bad0`, 2026-12-23):
   - *Line*: take a train's line from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows. Route names are only in the archived static GTFS payloads.
   - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. This needs an `ADR-002` amendment.
-  - *Which trains count*: decide how to treat `Non Revenue` / `Out Of Service` routes, cancelled trips (only in quarantine) and skipped stops, and state the effect on on-time figures.
+  - *Which trains count*: decide how to treat `Non Revenue` / `Out Of Service` routes, cancelled trips (so far only in quarantine, but the contract does not guarantee it) and skipped stops, and state the effect on on-time figures.
   - *Station version*: the first train snapshots are older than the first static GTFS capture; use the first known version and test for zero unmatched stations. A capture whose `route_lines` are all NULL must stop the run.
   - *Weather key*: `(corridor_code, date_key, hour_key)` repeats when daylight saving ends, so keep `event_ts_utc` as the key.
   - *Latest delay*: decide whether to use the latest non-NULL delay when the last snapshot has none.

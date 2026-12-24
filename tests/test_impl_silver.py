@@ -373,6 +373,21 @@ def test_row_missing_from_the_pipeline_raises(
     assert read(lake, c.SILVER_WEATHER) == []
 
 
+def test_stale_silver_row_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only rows of a batch in this run may be reported as unexpected."""
+    first, second, lake = tmp_path / "first", tmp_path / "second", tmp_path / "lake"
+    write_batch(first, c.RAW_WEATHER, [{}, {"corridor_code": "STALE"}])
+    other_run = [{"corridor_code": "OTHER"}]
+    write_batch(first, c.RAW_WEATHER, other_run, T0 + timedelta(days=1))
+    writer.build_silver(first, lake)
+    write_batch(second, c.RAW_WEATHER, [{}])
+    monkeypatch.setattr(writer, "_merge_silver", lambda *_: None)
+    with pytest.raises(RuntimeError, match="0 duplicate, 0 missing, 1 unexpected"):
+        writer.build_silver(second, lake)
+
+
 def test_lost_bronze_file_raises_and_keeps_silver(tmp_path: Path) -> None:
     """A lost file must not delete rows, or bring back an older batch's value."""
     bronze, lake = tmp_path / "bronze", tmp_path / "lake"
@@ -509,6 +524,12 @@ def test_broken_bronze_layouts_raise(tmp_path: Path) -> None:
     _rename_batch(path, batch_id(c.RAW_WEATHER, T0, "0000000f"))
     with pytest.raises(ValueError, match="batch in its name"):
         find_batches([tmp_path / "a"], c.RAW_WEATHER)
+
+
+def test_missing_bronze_root_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        writer.build_silver(tmp_path / "typo", tmp_path / "lakehouse")
+    assert not (tmp_path / "lakehouse").exists()
 
 
 def test_glob_characters_in_the_bronze_root_raise(tmp_path: Path) -> None:

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import os
 import subprocess
 import sys
@@ -45,8 +44,6 @@ from src.quality.contracts import (
 from src.transform.bronze_batches import BronzeBatch, find_batches
 from src.transform.weather_anomalies import write_anomaly_batch
 
-logger = logging.getLogger(__name__)
-
 DBT_PROJECT_DIR = Path(__file__).resolve().parents[2] / "transform"
 
 # dbt model that holds every row of a source with its `rule_failed`.
@@ -80,7 +77,7 @@ def build_silver(
         # dbt finds the files with glob(), which would match nothing here.
         raise ValueError(f"Bronze root {bronze_root} contains one of * ? [")
     if not bronze_root.is_dir():
-        logger.warning("Bronze root %s does not exist", bronze_root)
+        raise FileNotFoundError(f"Bronze root {bronze_root} does not exist")
 
     with tempfile.TemporaryDirectory(
         prefix="silver_", ignore_cleanup_errors=True
