@@ -135,16 +135,16 @@ au-fabric-medallion-mcp/
   - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `route_line`, `corridor_code`, `lat`, `lon`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
 - **Fact Tables**:
   - `fact_weather_hourly` (grain: corridor × hour)
-  - `fact_train_delays` (grain: trip × service_date × stop — latest observed snapshot per `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
+  - `fact_train_delays` (grain: trip × service_date × stop — rules for the delay, cancelled and skipped stops in `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
   - `fact_traffic_hazards` (grain: hazard event × hour)
 - **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on corridor and UTC hour.
-- **Points to settle in the Gold specification** (measured on `data-snapshots` @ `487bad0`, 2026-12-23):
+- **Rules settled for Gold** (2026-12-24):
   - *Line*: take a train's line from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows. Route names are only in the archived static GTFS payloads.
-  - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. This needs an `ADR-002` amendment.
-  - *Which trains count*: decide how to treat `Non Revenue` / `Out Of Service` routes, cancelled trips (so far only in quarantine, but the contract does not guarantee it) and skipped stops, and state the effect on on-time figures.
+  - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. `rain_mm` therefore comes from the next hour's Silver row (`ADR-002` §2.3).
+  - *Which trains count*: all rows stay in `fact_train_delays` with flags. `Non Revenue` / `Out Of Service` trains, cancelled stops and skipped stops do not count in on-time figures (`ADR-002` §2.3).
   - *Station version*: the first train snapshots are older than the first static GTFS capture; use the first known version and test for zero unmatched stations. A capture whose `route_lines` are all NULL must stop the run.
   - *Weather key*: `(corridor_code, date_key, hour_key)` repeats when daylight saving ends, so keep `event_ts_utc` as the key.
-  - *Latest delay*: decide whether to use the latest non-NULL delay when the last snapshot has none.
+  - *Latest delay*: use the latest published (non-NULL) delay when the last snapshot has none (`ADR-002` §2.3).
 
 ---
 
