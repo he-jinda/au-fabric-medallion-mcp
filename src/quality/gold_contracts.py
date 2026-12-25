@@ -289,7 +289,8 @@ class BuildGold(Protocol):
         The full result is calculated on every run, so running again on the same
         input leaves the same rows in every table.
 
-        Raises ValueError when the input is missing, incomplete or inconsistent,
+        Raises ValueError when the input is missing, incomplete or inconsistent, for
+        example a static GTFS capture in which every route_lines is NULL,
         and RuntimeError when a dbt test fails. Both happen before any write.
         Also raises RuntimeError when a stored table is not as calculated.
         """

@@ -48,9 +48,6 @@ au-fabric-medallion-mcp/
 │   └── ci_tests.yml                  # Pytest + Data Contract validation on PR/push
 ├── data/                             # Local gitignored working directory (.gitkeep tracked)
 │   ├── bronze/
-│   ├── silver/
-│   ├── quarantine/
-│   ├── gold/
 │   └── lakehouse/                    # Silver and Gold Delta tables, created by the writers
 ├── docs/
 │   ├── ADR/                          # Architecture Decision Records (ADR-001, ADR-002, ...)
@@ -96,7 +93,7 @@ au-fabric-medallion-mcp/
 │       └── weather_anomalies.py      # Synthetic anomaly batch (--inject-anomalies)
 ├── transform/                        # dbt-duckdb SQL-first Medallion project (see ADR-003)
 │   ├── dbt_project.yml
-│   ├── profiles.yml                  # Local & Fabric targets pinned to TimeZone: UTC
+│   ├── profiles.yml                  # Local target pinned to TimeZone: UTC; Fabric follows
 │   ├── models/{staging,silver,gold}/ # Includes window-function dim_station_scd2.sql
 │   └── tests/                        # Bronze == Silver + Quarantine, and Silver == Gold tests
 ├── templates/                        # Reusable scaffolds (dim_date AU FY, audit writer, prompts)
@@ -143,13 +140,9 @@ au-fabric-medallion-mcp/
   - `fact_train_delays` (grain: trip × service_date × stop — rules for the delay, cancelled and skipped stops in `ADR-002` §2.3, with `latest_observed_delay_seconds` and `is_delayed_gt_5min` flag)
   - `fact_traffic_hazards` (grain: hazard event × hour)
 - **Analytical View**: `vw_rain_vs_train_delay_impact` joining Weather and Train Delays on corridor and UTC hour. Stored as a Delta table, because Direct Lake reads tables only.
-- **Rules settled for Gold** (2026-12-24):
-  - *Line*: take a train's line from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows. Route names are only in the archived static GTFS payloads.
-  - *Rain hour*: Open-Meteo rain is the sum of the **preceding** hour, so a 07:30 train needs the 08:00 rain value, while temperature and wind are instant values. `rain_mm` therefore comes from the next hour's Silver row (`ADR-002` §2.3).
-  - *Which trains count*: all rows stay in `fact_train_delays` with flags. `Non Revenue` / `Out Of Service` trains, cancelled stops and skipped stops do not count in on-time figures (`ADR-002` §2.3).
-  - *Station version*: the first train snapshots are older than the first static GTFS capture; use the first known version and test for zero unmatched stations. A capture whose `route_lines` are all NULL must stop the run.
-  - *Weather key*: `(corridor_code, date_key, hour_key)` repeats when daylight saving ends, so keep `event_ts_utc` as the key.
-  - *Latest delay*: use the latest published (non-NULL) delay when the last snapshot has none (`ADR-002` §2.3).
+- **Rules**: corridors, the hour of rain, the latest delay, cancelled stops and which trains count are in `ADR-002` §2.2–2.3; columns, keys and limits are in `src/quality/gold_contracts.py`. Two more:
+  - *Line*: a train's line comes from its `route_id`. The station's `route_line` is only the first line at a platform, and differs from the train's line for 46% of `T1`–`T9` rows.
+  - *Station version*: trains seen before the first static GTFS capture use the first known version of their station.
 
 ---
 
@@ -158,9 +151,10 @@ au-fabric-medallion-mcp/
   - Initialise docs skeletons, `.env.example`, and reusable `base_extractor.py`.
   - Build Open-Meteo (3-year backfill + daily incremental) & TfNSW (GTFS-R v2 Protobuf, Hazards GeoJSON & Static GTFS stops) extractors.
   - Deploy `scheduled_ingest.yml` targeting the `data-snapshots` branch immediately so 60-day data accumulation runs in the background.
-- **Phase 2 (Medallion, Quarantine & AI A/B Benchmark)**:
+- **Phase 2 (Medallion, Quarantine & AI A/B Benchmark) — done**:
   - Done: `ADR-003` (`dbt-duckdb` + `deltalake`), `src/quality/contracts.py`, Bronze → Silver / Quarantine / Audit, the frozen acceptance suite, the **Gemini vs. Claude** benchmark (`docs/BENCHMARK.md`), and the Gold star schema with `dim_station_scd2`.
-  - Next: the end-of-phase check. Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
+  - End-of-phase check: with nine weeks of copied captures (4.4 million train rows), Silver took 80–86 s with up to 6.4 GB of memory, and Gold 59 s with 2.7 GB, on a 20-thread workstation. The Fabric default of 2 vCores and 16 GB is not tested yet.
+  - Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
   - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
   - Start the 60-day Fabric trial only when the notebook and the report are ready to run, because the capacity and its items stop working when the trial ends. Check account eligibility first, and keep all evidence (definitions, screenshots, run times) in Git.
@@ -168,5 +162,7 @@ au-fabric-medallion-mcp/
   - `ci_tests.yml` already runs `pytest`, `ruff` and, through the tests, `dbt build`; validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
 - **Phase 4 (Power BI PBIP/TMDL, Data Dictionary & Portfolio Polish)**:
   - Draft the model and report locally in Power BI Desktop first. Candidate tool for the semantic model: Microsoft's local Power BI Modeling MCP server (generally available), used only on the PBIP files in Git; it cannot edit report pages, which are PBIR files.
+  - Show the number of rainy hours next to every rain figure: trains in the same hour share the same weather, so thousands of rows can stand for a few hours.
   - Build Power BI PBIP/TMDL semantic model + explicit DAX measures (`Avg Delay Rainy vs Dry`, `On-Time % by Line`) + interactive report under `fabric/workspace/`.
+  - Known limits for the data dictionary: a train that the feed still shows after midnight counts on two service dates (332 of 213,388 rows by 2026-12-25, with the same arrival time); 873 of 192,277 rows in the on-time rate have a delay published more than an hour after arrival; nine long-term roadworks make up 73% of the hazard hours.
   - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.

@@ -65,7 +65,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | :-- | :-- | :-- |
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark | In progress — Bronze → Silver / quarantine ([benchmark results](docs/BENCHMARK.md)) and the Gold star schema are built; end-of-phase review next |
+| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark ([results](docs/BENCHMARK.md)) | Done |
 | 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
 | 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
 
@@ -124,7 +124,7 @@ python -m src.ingestion.tfnsw_static_stops_extractor
 # Build the Silver and then the Gold tables from the captured snapshots (no API key required)
 pip install -r requirements-dev.txt -c constraints-dev.txt
 git fetch origin data-snapshots
-git archive -o data/bronze/snapshots.tar origin/data-snapshots bronze
+git archive -o data/bronze/snapshots.tar FETCH_HEAD bronze
 tar -xf data/bronze/snapshots.tar -C data
 python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 python -m src.transform.gold_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
@@ -166,7 +166,7 @@ The data on `data-snapshots` has been transformed from the providers' original f
 - The original TfNSW real-time and hazards responses are also kept unmodified as gzipped files (`.pb.gz`, `.geojson.gz`) so the Parquet tables can be rebuilt. For the static GTFS timetable only a subset is kept (stops and routes, as gzipped JSON).
 - No records are corrected or removed at this stage; malformed and partial records are preserved and flagged.
 
-Later phases will add cleansed and aggregated tables derived from this data; those are derivative works under the same attribution requirements.
+The Silver and Gold tables that this code builds from the data are derivative works under the same attribution requirements.
 
 **No endorsement, no warranty**
 

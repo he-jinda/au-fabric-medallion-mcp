@@ -9,7 +9,7 @@ Run this when the last task of a phase is merged, and before work on the next ph
 
 ## 1. Check
 1. **Data**: failed or missing captures, gaps, duplicates, freshness, and growth against the plan.
-2. **Code**: run every test; recompute the key tables with separate SQL on real data; look for silent data loss, slow steps as data grows, and exposed secrets.
+2. **Code**: run every test; recompute the key tables with separate SQL on real data; look for silent data loss and exposed secrets. Then measure time and memory on the volume expected at the end of the project: copies of the captures with shifted dates and batch ids.
 3. **Plan and architecture**: compare `docs/PLAN.md`, the ADRs, `README.md` and `AGENTS.md` with what the code does. Test the assumptions of the next phase on real data.
 4. **Skills**: merge duplicate rules, remove outdated ones, and add only lessons backed by evidence.
 5. **Efficiency and new technology**: measure the slowest steps first. Read official pages, note the date, and adopt a tool only when it solves a measured problem.

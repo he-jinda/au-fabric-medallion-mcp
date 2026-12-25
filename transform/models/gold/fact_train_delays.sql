@@ -21,10 +21,12 @@ latest AS (
 ),
 
 -- The feed clears the delay of some trains after they have passed, so the last
--- published delay can be in an earlier snapshot.
+-- published delay can be in an earlier snapshot. A cancelled or skipped stop has none.
 published AS (
     SELECT trip_id, service_date, stop_id, arrival_delay_seconds, arrival_time_utc, snapshot_ts_utc
     FROM updates
+    SEMI JOIN (SELECT * FROM latest WHERE NOT is_stop_skipped AND NOT is_cancelled) AS running
+        USING (trip_id, service_date, stop_id)
     WHERE arrival_delay_seconds IS NOT NULL
         AND (last_cancelled_ts_utc IS NULL OR snapshot_ts_utc > last_cancelled_ts_utc)
     QUALIFY ROW_NUMBER() OVER (
@@ -40,12 +42,9 @@ observed AS (
         published.snapshot_ts_utc AS delay_snapshot_ts_utc,
         routes.line_code
     FROM latest
-    LEFT JOIN published
-        ON latest.trip_id = published.trip_id
-        AND latest.service_date = published.service_date
-        AND latest.stop_id = published.stop_id
-        AND NOT latest.is_stop_skipped
-        AND NOT latest.is_cancelled
+    -- Keys only: with a condition on `latest` here, DuckDB compares every row with
+    -- every row.
+    LEFT JOIN published USING (trip_id, service_date, stop_id)
     LEFT JOIN {{ source("gold_input", "route_lines") }} AS routes
         ON latest.route_id = routes.route_id
 ),
