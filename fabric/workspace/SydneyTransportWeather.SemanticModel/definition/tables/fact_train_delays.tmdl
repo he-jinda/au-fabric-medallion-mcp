@@ -16,7 +16,7 @@ table fact_train_delays
 		formatString: 0.0%
 		displayFolder: Punctuality
 
-	/// Mean of the latest published delay in minutes. Early trains count as negative.
+	/// Mean delay of the stop records in minutes. Early trains count as negative.
 	measure 'Avg Delay (min)' = DIVIDE(CALCULATE(AVERAGE(fact_train_delays[latest_observed_delay_seconds]), KEEPFILTERS(fact_train_delays[is_in_on_time_rate] = TRUE())), 60)
 		formatString: 0.00
 		displayFolder: Punctuality
@@ -31,7 +31,7 @@ table fact_train_delays
 		formatString: #,0
 		displayFolder: Punctuality
 
-	/// Share of passenger train stops that were cancelled. Cancelled stops do not count in the on-time figures.
+	/// Share of passenger train stops that were cancelled. The real share is higher: most cancelled trips are published without stops and have no row here.
 	measure 'Cancelled %' = DIVIDE(CALCULATE(COUNTROWS(fact_train_delays), KEEPFILTERS(fact_train_delays[service_group] <> "NON_PASSENGER"), KEEPFILTERS(fact_train_delays[is_cancelled] = TRUE())) + 0, CALCULATE(COUNTROWS(fact_train_delays), KEEPFILTERS(fact_train_delays[service_group] <> "NON_PASSENGER")))
 		formatString: 0.0%
 		displayFolder: Punctuality
@@ -122,7 +122,7 @@ table fact_train_delays
 		summarizeBy: none
 		sourceColumn: service_group
 
-	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork.
+	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork, ADDED for extra trips. Blank when the feed sends none.
 	column trip_schedule_relationship
 		dataType: string
 		summarizeBy: none
@@ -152,7 +152,7 @@ table fact_train_delays
 		summarizeBy: none
 		sourceColumn: arrival_time_utc
 
-	/// Minutes between the capture and the arrival. A negative value was published after the arrival.
+	/// Minutes from the capture that published the delay to the arrival. Negative when it was published after the arrival.
 	column prediction_lead_minutes
 		dataType: double
 		summarizeBy: none
@@ -177,7 +177,7 @@ table fact_train_delays
 		summarizeBy: none
 		sourceColumn: is_stop_skipped
 
-	/// The stop was cancelled.
+	/// The stop was cancelled. Cancelled stops do not count in the on-time figures.
 	column is_cancelled
 		dataType: boolean
 		summarizeBy: none

@@ -113,7 +113,7 @@ table fact_weather_hourly
 		summarizeBy: none
 		sourceColumn: rain_band_sort
 
-	/// The hour was still a forecast when it was captured.
+	/// The hour, or its rain, was still a forecast when it was captured.
 	column is_forecast
 		dataType: boolean
 		summarizeBy: none

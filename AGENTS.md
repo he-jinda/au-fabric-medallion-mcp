@@ -35,8 +35,9 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **End-of-phase check of Phase 2** (`skills/phase-review/SKILL.md`): Silver and Gold recalculated on real data without differences; three slow joins fixed.
   - [x] **Local Power BI project** (`fabric/`): TMDL semantic model and a six-page PBIR report, checked by `tests/test_power_bi_model.py`.
   - [x] **Read-only `FastMCP` server** (`mcp_server/`): six fixed checks, tested in `tests/test_mcp_server.py`.
+  - [x] **Data dictionary** (`docs/DATA_DICTIONARY.md`): every table, column and measure, checked by `tests/test_data_dictionary.py`. Edit it by hand together with the contract or the model.
 - **Next Up (Phase 3 – 4)**:
-  - [ ] Microsoft Fabric validation, then the data dictionary and portfolio polish.
+  - [ ] Microsoft Fabric validation, then portfolio polish.
 
 ---
 

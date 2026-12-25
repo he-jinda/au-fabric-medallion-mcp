@@ -27,7 +27,7 @@ table dim_time_hour
 		summarizeBy: none
 		sourceColumn: half_hour_label
 
-	/// AM_PEAK is 07:00 to 09:30, PM_PEAK is 16:30 to 19:00, OFF_PEAK is the rest. For trains only: weather and hazards are hourly.
+	/// AM_PEAK is 07:00 to before 09:30, PM_PEAK is 16:30 to before 19:00, OFF_PEAK is the rest. The same on every day of the week. For trains only: weather and hazards are hourly.
 	column commute_band
 		dataType: string
 		summarizeBy: none

@@ -1,4 +1,4 @@
-/// One row per platform and version. A new version starts when the name, line, corridor or position changes.
+/// One row per platform or station and version. A new version starts when the name, line, corridor or position changes, or when a missing stop returns.
 table dim_station_scd2
 
 	/// Name of the station without the platform, for a table with one row per station_id. Blank without stop records and in a total.
@@ -11,7 +11,7 @@ table dim_station_scd2
 				)
 		displayFolder: Punctuality
 
-	/// Key of one version of a platform.
+	/// Key of one version of a platform or station.
 	column station_sk
 		dataType: string
 		isHidden
@@ -19,27 +19,27 @@ table dim_station_scd2
 		summarizeBy: none
 		sourceColumn: station_sk
 
-	/// GTFS id of the platform.
+	/// GTFS id of the platform or station.
 	column stop_id
 		dataType: string
 		isHidden
 		summarizeBy: none
 		sourceColumn: stop_id
 
-	/// Name of the platform.
+	/// Name of the platform or station.
 	column stop_name
 		dataType: string
 		summarizeBy: none
 		sourceColumn: stop_name
 
-	/// GTFS id of the station that the platform belongs to.
+	/// GTFS id of the station. In the row of a station it equals stop_id.
 	column station_id
 		dataType: string
 		isHidden
 		summarizeBy: none
 		sourceColumn: station_id
 
-	/// First line at the platform. It is not the line of a train: use line_code for that.
+	/// First line at the platform or station: a suburban line before all others, then by the alphabet. It is not the line of a train: use line_code for that.
 	column route_line
 		dataType: string
 		summarizeBy: none
@@ -52,25 +52,25 @@ table dim_station_scd2
 		summarizeBy: none
 		sourceColumn: corridor_code
 
-	/// Latitude of the platform.
+	/// Latitude of the platform or station.
 	column lat
 		dataType: double
 		summarizeBy: none
 		sourceColumn: lat
 
-	/// Longitude of the platform.
+	/// Longitude of the platform or station.
 	column lon
 		dataType: double
 		summarizeBy: none
 		sourceColumn: lon
 
-	/// A suburban line, T1 to T9, stops at the platform.
+	/// A suburban line, T1 to T9, stops at the station. All its platforms have the same value.
 	column is_sydney_trains_tline
 		dataType: boolean
 		summarizeBy: none
 		sourceColumn: is_sydney_trains_tline
 
-	/// Distance to the nearest corridor centre, in km.
+	/// Distance from the station to the nearest corridor centre, in km.
 	column distance_to_corridor_km
 		dataType: double
 		isHidden
