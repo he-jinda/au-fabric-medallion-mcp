@@ -22,15 +22,10 @@ secrets/
 
 # --- Local Data & Lakehouse Simulation Artifacts ---
 # Keep folder structure via .gitkeep, ignore generated local data files
+data/*
+!data/bronze/
 data/bronze/*
-data/silver/*
-data/quarantine/*
-data/gold/*
-data/lakehouse/
 !data/bronze/.gitkeep
-!data/silver/.gitkeep
-!data/quarantine/.gitkeep
-!data/gold/.gitkeep
 *.parquet
 !tests/fixtures/bronze/**/*.parquet
 *.duckdb

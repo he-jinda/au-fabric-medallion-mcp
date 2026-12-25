@@ -23,7 +23,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
 ---
 
 ## 3. Current Project Status
-- **Active Phase**: `Phase 2 — dbt-duckdb / Delta Lake Medallion & Quarantine` (Silver and Gold built, end-of-phase review next)
+- **Active Phase**: `Phase 3 – 4 — Power BI, Fabric validation & read-only MCP` (Phase 2 is done)
 - **Completed**:
   - [x] **Phase 0**: Architecture blueprint (`docs/PLAN.md`), AI governance (`AGENTS.md`, `skills/`, `CLAUDE.md`, `GEMINI.md`), and A/B benchmark rubric (`docs/BENCHMARK.md`).
   - [x] **Phase 1 – 1.7**: Dual Bronze ingestion (Open-Meteo + TfNSW Trains/Hazards/Static GTFS), isolated `data-snapshots` branch with `.gz` replay archives & JSON run manifests, oversampled 59-slot cron with 20-min manifest-driven fail-open cadence gate & alarms, daily freshness/completeness health check, MIT `LICENSE` + `README.md` CC BY 4.0 data attribution, `ADR-001` & `ADR-002`, and `27/27` ingestion `pytest` passing.
@@ -32,9 +32,9 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Black-box acceptance tests frozen**: `tests/test_silver_acceptance.py` (normal cases) and `tests/test_silver_adversarial.py` (adversarial cases), each reviewed by the other model.
   - [x] **Silver & A/B benchmark**: Silver, quarantine and audit Delta tables (`src/transform/`, `transform/`); results in `docs/BENCHMARK.md`.
   - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
-- **Next Up (Phase 2 – 4)**:
-  - [ ] End-of-phase check of Phase 2 (`skills/phase-review/SKILL.md`).
-  - [ ] Build strictly read-only `FastMCP` QA server, Fabric validation, and Power BI PBIP/TMDL interactive report.
+  - [x] **End-of-phase check of Phase 2** (`skills/phase-review/SKILL.md`): Silver and Gold recalculated on real data without differences; three slow joins fixed.
+- **Next Up (Phase 3 – 4)**:
+  - [ ] Local Power BI PBIP/TMDL draft, then Fabric validation, and a strictly read-only `FastMCP` QA server.
 
 ---
 

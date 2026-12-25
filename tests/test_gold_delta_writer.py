@@ -6,12 +6,15 @@ pandas, before the pipeline existed.
 
 from __future__ import annotations
 
+import json
 import math
+import re
 import shutil
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -23,6 +26,8 @@ pytest.importorskip("dbt.version")
 from src.quality import contracts as c  # noqa: E402
 from src.quality import gold_contracts as g  # noqa: E402
 from src.transform import gold_delta_writer as writer  # noqa: E402
+from src.transform import silver_delta_writer  # noqa: E402
+from src.transform.dbt_runner import run_dbt  # noqa: E402
 from src.transform.delta_tables import arrow_schema  # noqa: E402
 from tests import gold_support as gs  # noqa: E402
 from tests import silver_support as s  # noqa: E402
@@ -54,6 +59,103 @@ def real(tmp_path_factory: pytest.TempPathFactory) -> Path:
         g.VIEW_RAIN_DELAY: 202,
     }
     return root
+
+
+@pytest.mark.parametrize("layer", ["silver", "gold"])
+def test_joins_use_equal_keys(
+    real: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str
+) -> None:
+    """A join on a range or a flag is fast here and takes minutes on real data.
+
+    ASOF joins are fine: DuckDB sorts for them, except on tables as small as these.
+    """
+    module = {"silver": silver_delta_writer, "gold": writer}[layer]
+    plans: dict[str, list[dict[str, Any]]] = {}
+
+    def run_and_explain(database: Path, *args: Any, **kwargs: Any) -> None:
+        run_dbt(database, *args, **kwargs)
+        compiled = database.parent / "target" / "compiled"
+        with duckdb.connect(str(database), read_only=True) as con:
+            con.execute("SET asof_loop_join_threshold = 0")
+            for path in compiled.rglob("*.sql"):
+                sql = f"EXPLAIN (FORMAT json) {path.read_text('utf-8')}"
+                [(_, plan)] = con.execute(sql).fetchall()
+                plans[path.relative_to(compiled).as_posix()] = json.loads(plan)
+
+    monkeypatch.setattr(module, "run_dbt", run_and_explain)
+    shutil.copytree(real / "lake", tmp_path / "lake")
+    getattr(module, f"build_{layer}")(real / "bronze", tmp_path / "lake")
+    model = {"silver": "silver_train_delays", "gold": g.FACT_TRAINS}[layer]
+    assert any(name.endswith(f"/{layer}/{model}.sql") for name in plans)
+    assert [name for name, plan in plans.items() if any(map(_is_slow, plan))] == []
+
+
+@pytest.mark.parametrize(
+    ("join", "slow"),
+    [
+        ("JOIN b ON a.k = b.k", False),
+        ("JOIN b ON a.k IS NOT DISTINCT FROM b.k", False),
+        ("JOIN b ON (CASE WHEN a.t > 1 THEN a.k ELSE a.t END) = b.k", False),
+        ("ASOF JOIN b ON a.k = b.k AND a.t >= b.t", False),
+        ("JOIN (SELECT COUNT(*) AS n FROM b) AS b ON a.t <> b.n", False),
+        ("JOIN (FROM b LIMIT 1) AS b ON a.t <> b.t", True),
+        ("LEFT JOIN b ON a.k = b.k AND a.flag", True),
+        ("JOIN b ON a.k = b.k AND a.t BETWEEN b.t AND b.t + 1", True),
+        ("JOIN b ON a.k = b.k AND a.t <> b.t", True),
+        ("JOIN b ON a.k = b.k AND a.t IS DISTINCT FROM b.t", True),
+        ("JOIN b ON a.t > b.t", True),
+        ("JOIN b ON a.t <> b.t", True),
+    ],
+)
+def test_slow_joins_are_recognised(join: str, slow: bool) -> None:
+    with duckdb.connect() as con:
+        con.execute("SET asof_loop_join_threshold = 0")
+        for name in ("a", "b"):
+            con.execute(
+                f"CREATE TABLE {name} AS SELECT range AS k, range AS t, true AS flag "
+                "FROM range(9)"
+            )
+        sql = f"EXPLAIN (FORMAT json) SELECT * FROM a {join}"
+        [(_, plan)] = con.execute(sql).fetchall()
+    assert any(map(_is_slow, json.loads(plan))) is slow
+
+
+def _is_slow(step: dict[str, Any]) -> bool:
+    """Whether this step of a query plan, or one below it, joins on more than keys."""
+    if step["name"] == "HASH_JOIN":
+        conditions = step["extra_info"]["Conditions"]
+        slow = any(
+            re.search("[<>]|!=|IS DISTINCT", _without_brackets(condition))
+            for condition in (
+                [conditions] if isinstance(conditions, str) else conditions
+            )
+        )
+    else:
+        # A cross join is written on purpose: every station with the four corridors.
+        slow = (
+            step["name"].endswith("_JOIN")
+            and step["name"] != "ASOF_JOIN"
+            and not any(map(_is_one_row, step["children"]))
+        )
+    return slow or any(map(_is_slow, step["children"]))
+
+
+def _is_one_row(step: dict[str, Any]) -> bool:
+    """Totals: the dbt tests that compare row counts join one row with one row."""
+    if step["name"] == "PROJECTION":
+        return _is_one_row(step["children"][0])
+    # DuckDB replaces COUNT(*) of a whole table by a constant.
+    constant = step["extra_info"].get("Estimated Cardinality") == "1"
+    return step["name"] == "UNGROUPED_AGGREGATE" or (
+        step["name"] == "COLUMN_DATA_SCAN" and constant
+    )
+
+
+def _without_brackets(text: str) -> str:
+    """Leave only the outer comparison: `(CASE WHEN (t > 1) ...) = k` has no `>`."""
+    while (shorter := re.sub(r"\([^()]*\)", "", text)) != text:
+        text = shorter
+    return text
 
 
 def test_real_trains(real: Path) -> None:

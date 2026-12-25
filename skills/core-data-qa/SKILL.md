@@ -46,6 +46,7 @@ Before promoting any pipeline change to Gold or opening a Pull Request, execute 
    - Compare incoming schemas against the executable data-contract specification; flag unexpected columns or breaking type changes.
 4. **Idempotency & Edge-Case Tests**:
    - Run automated tests verifying double-run idempotency, NULL-key quarantine replay, deterministic within-batch deduplication of valid rows (e.g., by source row ordinal when batch ingestion timestamps are uniform), cross-batch `MERGE` precedence, DST boundary transitions, and SCD Type 2 `is_current` integrity.
+   - Large tables need joins on equal keys. A range or a flag in the join condition can make the engine compare every row with every row, which small test data does not show: filter before the join, or use an `ASOF` join for the latest earlier row. Assert this on the query plan, not on run time.
    - Test changed input as well as replayed input: a corrected batch or a stricter rule leaves no stale accepted rows, and a lost input file stops the run instead of deleting its rows.
 5. **QA Summary Output**:
    - Report a concise table (`Source`, `Bronze`, `Silver`, `Quarantine`, `Quarantine Rate %`, `Test Status`) before requesting human approval.
