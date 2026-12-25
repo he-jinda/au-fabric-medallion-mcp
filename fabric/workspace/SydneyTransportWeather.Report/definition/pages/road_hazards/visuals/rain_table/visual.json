@@ -1,0 +1,124 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "rain_table",
+  "position": {
+    "x": 856,
+    "y": 384,
+    "z": 9000,
+    "height": 184,
+    "width": 400,
+    "tabOrder": 9000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_weather_hourly"
+                    }
+                  },
+                  "Property": "rain_band"
+                }
+              },
+              "queryRef": "fact_weather_hourly.rain_band",
+              "nativeQueryRef": "rain_band",
+              "displayName": "Rain band"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_traffic_hazards"
+                    }
+                  },
+                  "Property": "New Incidents Captured"
+                }
+              },
+              "queryRef": "fact_traffic_hazards.New Incidents Captured",
+              "nativeQueryRef": "New Incidents Captured",
+              "displayName": "New incidents"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_weather_hourly"
+                    }
+                  },
+                  "Property": "Corridor Hours Captured"
+                }
+              },
+              "queryRef": "fact_weather_hourly.Corridor Hours Captured",
+              "nativeQueryRef": "Corridor Hours Captured",
+              "displayName": "Corridor hours"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_weather_hourly"
+                    }
+                  },
+                  "Property": "Clock Hours Captured"
+                }
+              },
+              "queryRef": "fact_weather_hourly.Clock Hours Captured",
+              "nativeQueryRef": "Clock Hours Captured",
+              "displayName": "Clock hours"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "fact_weather_hourly"
+                  }
+                },
+                "Property": "rain_band"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Hours behind the rate'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

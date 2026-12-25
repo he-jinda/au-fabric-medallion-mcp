@@ -1,0 +1,2 @@
+/// Folder that holds the Delta tables. Set it to the --lakehouse-root of your build, as an absolute path.
+expression LakehousePath = "C:\au-fabric-lakehouse" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]

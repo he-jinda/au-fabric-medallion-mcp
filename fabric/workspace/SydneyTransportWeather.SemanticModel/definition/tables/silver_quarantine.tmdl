@@ -1,0 +1,65 @@
+/// One row per source row that failed a check. It is kept here and not used in the figures. The full source row is left out of this model.
+table silver_quarantine
+
+	/// Rows that failed a check, counted in the stored quarantine table.
+	measure 'Set Aside Rows' = COUNTROWS(silver_quarantine)
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Bronze table of the source.
+	column source_table
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source_table
+
+	/// Id of the capture.
+	column _batch_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: _batch_id
+
+	/// Position of the row in its capture, starting at 1.
+	column bronze_row_number
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: bronze_row_number
+
+	/// Check that the row failed.
+	column rule_failed
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rule_failed
+
+	/// Hash of the original response.
+	column _raw_payload_hash
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: _raw_payload_hash
+
+	/// Time of the capture, UTC.
+	column _ingestion_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: _ingestion_ts_utc
+
+	/// Time of the pipeline run that set the row aside, UTC.
+	column quarantined_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: quarantined_ts_utc
+
+	partition silver_quarantine = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\silver_quarantine")),
+					WithoutPayload = Table.RemoveColumns(Source, {"raw_payload_json"})
+				in
+					WithoutPayload

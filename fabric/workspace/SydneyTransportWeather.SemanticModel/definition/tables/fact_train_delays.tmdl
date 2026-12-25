@@ -1,0 +1,204 @@
+/// One row per train trip, service day and stop, with the latest published delay. Not all rows count in the on-time figures.
+table fact_train_delays
+
+	/// Train stops that count in the on-time figures. One train gives one record per stop.
+	measure 'Stop Records' = CALCULATE(COUNTROWS(fact_train_delays), KEEPFILTERS(fact_train_delays[is_in_on_time_rate] = TRUE()))
+		formatString: #,0
+		displayFolder: Punctuality
+
+	/// Share of stop records whose latest published delay is 5 minutes or less. This is not the official TfNSW punctuality figure.
+	measure 'On-Time %' = IF(NOT ISBLANK([Late %]), 1 - [Late %])
+		formatString: 0.0%
+		displayFolder: Punctuality
+
+	/// Share of stop records whose latest published delay is more than 5 minutes.
+	measure 'Late %' = DIVIDE(CALCULATE([Stop Records], KEEPFILTERS(fact_train_delays[is_delayed_gt_5min] = TRUE())) + 0, [Stop Records])
+		formatString: 0.0%
+		displayFolder: Punctuality
+
+	/// Mean of the latest published delay in minutes. Early trains count as negative.
+	measure 'Avg Delay (min)' = DIVIDE(CALCULATE(AVERAGE(fact_train_delays[latest_observed_delay_seconds]), KEEPFILTERS(fact_train_delays[is_in_on_time_rate] = TRUE())), 60)
+		formatString: 0.00
+		displayFolder: Punctuality
+
+	/// Train trips with at least one stop record. The same trip on another day counts again.
+	measure Trips = COUNTROWS(CALCULATETABLE(SUMMARIZE(fact_train_delays, fact_train_delays[trip_id], fact_train_delays[service_date]), KEEPFILTERS(fact_train_delays[is_in_on_time_rate] = TRUE())))
+		formatString: #,0
+		displayFolder: Punctuality
+
+	/// Sydney days with at least one stop record. The last day can be incomplete.
+	measure 'Days Captured' = CALCULATE(DISTINCTCOUNT(fact_train_delays[date_key]), KEEPFILTERS(fact_train_delays[is_in_on_time_rate] = TRUE()))
+		formatString: #,0
+		displayFolder: Punctuality
+
+	/// Share of passenger train stops that were cancelled. Cancelled stops do not count in the on-time figures.
+	measure 'Cancelled %' = DIVIDE(CALCULATE(COUNTROWS(fact_train_delays), KEEPFILTERS(fact_train_delays[service_group] <> "NON_PASSENGER"), KEEPFILTERS(fact_train_delays[is_cancelled] = TRUE())) + 0, CALCULATE(COUNTROWS(fact_train_delays), KEEPFILTERS(fact_train_delays[service_group] <> "NON_PASSENGER")))
+		formatString: 0.0%
+		displayFolder: Punctuality
+
+	/// Period and number of days of the train data, with a warning while there are fewer than 30 days. Filters do not change it.
+	measure 'Data Note' =
+			VAR FirstDay = CALCULATE(MIN(fact_train_delays[date_key]), REMOVEFILTERS(), fact_train_delays[is_in_on_time_rate] = TRUE())
+			VAR LastDay = CALCULATE(MAX(fact_train_delays[date_key]), REMOVEFILTERS(), fact_train_delays[is_in_on_time_rate] = TRUE())
+			VAR Days = CALCULATE([Days Captured], REMOVEFILTERS())
+			VAR FirstText = FORMAT(LOOKUPVALUE(dim_date[calendar_date], dim_date[date_key], FirstDay), "d mmm yyyy", "en-US")
+			VAR LastText = FORMAT(LOOKUPVALUE(dim_date[calendar_date], dim_date[date_key], LastDay), "d mmm yyyy", "en-US")
+			RETURN
+				"Trains from " & FirstText & " to " & LastText & " (" & Days & " days)."
+					& IF(Days < 30, " Fewer than 30 days: this checks the pipeline and is not a finding.")
+		displayFolder: Punctuality
+
+	/// Late % for groups with at least 100 stop records. Blank for smaller groups, because a few trains would decide their rate.
+	measure 'Late % (100+)' = IF([Stop Records] >= 100, [Late %])
+		formatString: 0.0%
+		displayFolder: Punctuality
+
+	/// GTFS id of the trip. It repeats on other days.
+	column trip_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: trip_id
+
+	/// Sydney day on which the trip was seen.
+	column service_date
+		dataType: dateTime
+		formatString: d mmm yyyy
+		summarizeBy: none
+		sourceColumn: service_date
+
+	/// GTFS id of the platform.
+	column stop_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: stop_id
+
+	/// Key of one version of a platform.
+	column station_sk
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: station_sk
+
+	/// Sydney calendar day as YYYYMMDD.
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	/// Half hour of the Sydney day, from 0 to 47.
+	column time_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: time_key
+
+	/// Time of the row, UTC.
+	column event_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: event_ts_utc
+
+	/// GTFS id of the route.
+	column route_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: route_id
+
+	/// Line of the train, from its own route. For example T1 or CCN.
+	column line_code
+		dataType: string
+		summarizeBy: none
+		sourceColumn: line_code
+
+	/// SUBURBAN is T1 to T9, INTERCITY is the longer lines, NON_PASSENGER carries no passengers.
+	column service_group
+		dataType: string
+		summarizeBy: none
+		sourceColumn: service_group
+
+	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork.
+	column trip_schedule_relationship
+		dataType: string
+		summarizeBy: none
+		sourceColumn: trip_schedule_relationship
+
+	/// Last capture that contains this stop, UTC.
+	column latest_snapshot_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: latest_snapshot_ts_utc
+
+	/// Capture that the delay comes from, UTC.
+	column delay_snapshot_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: delay_snapshot_ts_utc
+
+	/// Published arrival time, UTC.
+	column arrival_time_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: arrival_time_utc
+
+	/// Minutes between the capture and the arrival. A negative value was published after the arrival.
+	column prediction_lead_minutes
+		dataType: double
+		summarizeBy: none
+		sourceColumn: prediction_lead_minutes
+
+	/// Latest published delay in seconds. Negative is early.
+	column latest_observed_delay_seconds
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: latest_observed_delay_seconds
+
+	/// The latest published delay is more than 5 minutes. Blank without a delay.
+	column is_delayed_gt_5min
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_delayed_gt_5min
+
+	/// The train does not stop here.
+	column is_stop_skipped
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_stop_skipped
+
+	/// The stop was cancelled.
+	column is_cancelled
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_cancelled
+
+	/// The row counts in the on-time figures: a passenger train that stops, whose delay was published at most 15 minutes before arrival, or without an arrival time.
+	column is_in_on_time_rate
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_in_on_time_rate
+
+	/// Number of captures that contain this stop.
+	column snapshot_count
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: snapshot_count
+
+	partition fact_train_delays = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\fact_train_delays"))
+				in
+					Source

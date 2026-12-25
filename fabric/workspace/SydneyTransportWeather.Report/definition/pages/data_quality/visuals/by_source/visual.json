@@ -1,0 +1,198 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "by_source",
+  "position": {
+    "x": 24,
+    "y": 220,
+    "z": 7000,
+    "height": 212,
+    "width": 640,
+    "tabOrder": 7000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "audit_pipeline_runs"
+                    }
+                  },
+                  "Property": "source_table"
+                }
+              },
+              "queryRef": "audit_pipeline_runs.source_table",
+              "nativeQueryRef": "source_table",
+              "displayName": "Source"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "audit_pipeline_runs"
+                    }
+                  },
+                  "Property": "Captures"
+                }
+              },
+              "queryRef": "audit_pipeline_runs.Captures",
+              "nativeQueryRef": "Captures"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "audit_pipeline_runs"
+                    }
+                  },
+                  "Property": "Source Rows"
+                }
+              },
+              "queryRef": "audit_pipeline_runs.Source Rows",
+              "nativeQueryRef": "Source Rows",
+              "displayName": "Source rows"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "audit_pipeline_runs"
+                    }
+                  },
+                  "Property": "Accepted Rows"
+                }
+              },
+              "queryRef": "audit_pipeline_runs.Accepted Rows",
+              "nativeQueryRef": "Accepted Rows",
+              "displayName": "Accepted"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "silver_quarantine"
+                    }
+                  },
+                  "Property": "Set Aside Rows"
+                }
+              },
+              "queryRef": "silver_quarantine.Set Aside Rows",
+              "nativeQueryRef": "Set Aside Rows",
+              "displayName": "Set aside"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "audit_pipeline_runs"
+                    }
+                  },
+                  "Property": "Unexplained Rows"
+                }
+              },
+              "queryRef": "audit_pipeline_runs.Unexplained Rows",
+              "nativeQueryRef": "Unexplained Rows",
+              "displayName": "No explanation"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "audit_pipeline_runs"
+                  }
+                },
+                "Property": "source_table"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Every source row is accepted or set aside'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Rows repeat: the same train or hazard is in many captures'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "10D"
+                }
+              }
+            },
+            "fontColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#666666'"
+                    }
+                  }
+                }
+              }
+            },
+            "titleWrap": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

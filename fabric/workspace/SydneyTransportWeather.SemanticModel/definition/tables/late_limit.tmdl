@@ -1,0 +1,13 @@
+/// Limits in minutes for the chart of delays by size. Not connected to the other tables.
+table late_limit
+
+	/// Limit in minutes.
+	column minutes
+		dataType: int64
+		isKey
+		summarizeBy: none
+		sourceColumn: [minutes]
+
+	partition late_limit = calculated
+		mode: import
+		source = DATATABLE("minutes", INTEGER, {{1}, {2}, {3}, {5}, {10}, {15}, {30}})

@@ -1,0 +1,128 @@
+/// Modelled weather from Open-Meteo. One row per corridor and hour, about three years.
+table fact_weather_hourly
+
+	/// Mean rain of the selected corridors, for the latest six days with trains in the selection. Blank for other days and for forecast hours.
+	measure 'Rain by Hour (mm)' =
+			VAR SelectedDays = CALCULATETABLE(VALUES(vw_rain_vs_train_delay_impact[date_key]), ALLSELECTED())
+			VAR LatestDays = TOPN(6, SelectedDays, vw_rain_vs_train_delay_impact[date_key], DESC)
+			RETURN
+				IF(SELECTEDVALUE(dim_date[date_key]) IN LatestDays, CALCULATE(AVERAGE(fact_weather_hourly[rain_mm]), KEEPFILTERS(fact_weather_hourly[is_forecast] = FALSE())))
+		formatString: 0.0 "mm"
+		displayFolder: Rain trend
+
+	/// Pairs of corridor and hour with rain data (no forecast) in which a hazard capture ran. The basis for a fair comparison of incidents.
+	measure 'Corridor Hours Captured' =
+			VAR CapturedHours =
+				CALCULATETABLE(
+					VALUES(fact_traffic_hazards[event_ts_utc]),
+					REMOVEFILTERS(dim_corridor),
+					REMOVEFILTERS(fact_traffic_hazards[main_category]),
+					fact_traffic_hazards[was_captured] = TRUE()
+				)
+			RETURN
+				CALCULATE(
+					COUNTROWS(fact_weather_hourly),
+					KEEPFILTERS(fact_weather_hourly[is_forecast] = FALSE()), KEEPFILTERS(NOT ISBLANK(fact_weather_hourly[rain_band])),
+					KEEPFILTERS(TREATAS(CapturedHours, fact_weather_hourly[event_ts_utc]))
+				)
+		formatString: #,0
+		displayFolder: Road hazards
+
+	/// Different hours behind Corridor Hours Captured. This is the most careful sample size.
+	measure 'Clock Hours Captured' =
+			VAR CapturedHours =
+				CALCULATETABLE(
+					VALUES(fact_traffic_hazards[event_ts_utc]),
+					REMOVEFILTERS(dim_corridor),
+					REMOVEFILTERS(fact_traffic_hazards[main_category]),
+					fact_traffic_hazards[was_captured] = TRUE()
+				)
+			RETURN
+				CALCULATE(
+					DISTINCTCOUNT(fact_weather_hourly[event_ts_utc]),
+					KEEPFILTERS(fact_weather_hourly[is_forecast] = FALSE()), KEEPFILTERS(NOT ISBLANK(fact_weather_hourly[rain_band])),
+					KEEPFILTERS(TREATAS(CapturedHours, fact_weather_hourly[event_ts_utc]))
+				)
+		formatString: #,0
+		displayFolder: Road hazards
+
+	/// Code of the corridor. Use corridor_name in reports.
+	column corridor_code
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: corridor_code
+
+	/// Start of the hour that the row describes, UTC.
+	column event_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: event_ts_utc
+
+	/// Sydney calendar day as YYYYMMDD.
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	/// Half hour of the Sydney day, from 0 to 47.
+	column time_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: time_key
+
+	/// Temperature at the start of the hour, in degrees Celsius.
+	column temperature_c
+		dataType: double
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+	/// Relative humidity at the start of the hour, in percent.
+	column relative_humidity_pct
+		dataType: double
+		summarizeBy: none
+		sourceColumn: relative_humidity_pct
+
+	/// Wind speed at the start of the hour, in km/h.
+	column wind_speed_kmh
+		dataType: double
+		summarizeBy: none
+		sourceColumn: wind_speed_kmh
+
+	/// Rain that fell in this hour, in mm. Open-Meteo labels the same rain one hour later.
+	column rain_mm
+		dataType: double
+		summarizeBy: none
+		sourceColumn: rain_mm
+
+	/// NONE is 0 mm in the hour, LIGHT is less than 1 mm, MODERATE_PLUS is 1 mm or more.
+	column rain_band
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rain_band
+		sortByColumn: rain_band_sort
+
+	/// Sorts rain_band.
+	column rain_band_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: rain_band_sort
+
+	/// The hour was still a forecast when it was captured.
+	column is_forecast
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_forecast
+
+	partition fact_weather_hourly = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\fact_weather_hourly"))
+				in
+					Source

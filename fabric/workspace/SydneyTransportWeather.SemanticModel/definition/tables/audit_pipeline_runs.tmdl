@@ -1,0 +1,93 @@
+/// One row per capture of a source, with the number of rows it held and what happened to them.
+table audit_pipeline_runs
+
+	/// Captures that the pipeline has processed.
+	measure Captures = COUNTROWS(audit_pipeline_runs)
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Captures that failed or returned no rows.
+	measure 'Failed or Empty Captures' = CALCULATE(COUNTROWS(audit_pipeline_runs), KEEPFILTERS(audit_pipeline_runs[ingestion_status] IN {"FAILED", "EMPTY"})) + 0
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Rows in all captures. The same train or hazard appears in many captures.
+	measure 'Source Rows' = SUM(audit_pipeline_runs[bronze_rows])
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Rows that passed every check.
+	measure 'Accepted Rows' = SUM(audit_pipeline_runs[rows_offered_to_merge])
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Share of source rows that failed a check and are kept apart.
+	measure 'Set Aside %' = DIVIDE([Set Aside Rows] + 0, [Source Rows])
+		formatString: 0.0%
+		displayFolder: Data quality
+
+	/// Source rows that are neither accepted nor set aside. It must be 0: no row is lost without a record. A filter on one failed check does not change it.
+	measure 'Unexplained Rows' = [Source Rows] - [Accepted Rows] - CALCULATE([Set Aside Rows], REMOVEFILTERS(silver_quarantine[rule_failed]))
+		formatString: #,0
+		displayFolder: Data quality
+
+	/// Bronze table of the source.
+	column source_table
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source_table
+
+	/// Id of the capture.
+	column _batch_id
+		dataType: string
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: _batch_id
+
+	/// Id of the pipeline run that last processed the capture.
+	column run_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: run_id
+
+	/// Result of the capture. NO_MANIFEST marks the first captures, made before run records existed.
+	column ingestion_status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: ingestion_status
+
+	/// Rows in the capture.
+	column bronze_rows
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: bronze_rows
+
+	/// Rows that passed every check.
+	column rows_offered_to_merge
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rows_offered_to_merge
+
+	/// Rows that failed a check.
+	column rows_quarantined
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rows_quarantined
+
+	/// Time of the pipeline run, UTC.
+	column processed_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: processed_ts_utc
+
+	partition audit_pipeline_runs = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\audit_pipeline_runs"))
+				in
+					Source
