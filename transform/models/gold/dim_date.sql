@@ -16,6 +16,7 @@ SELECT
     'FY' || year(days.calendar_date + INTERVAL 6 MONTH) AS financial_year,
     quarter(days.calendar_date + INTERVAL 6 MONTH) AS financial_quarter,
     ['Summer', 'Autumn', 'Winter', 'Spring'][month(days.calendar_date) % 12 // 3 + 1] AS season,
+    month(days.calendar_date) % 12 // 3 + 1 AS season_sort,
     isodow(days.calendar_date) >= 6 AS is_weekend,
     holidays.public_holiday_name IS NOT NULL AS is_nsw_public_holiday,
     holidays.public_holiday_name,

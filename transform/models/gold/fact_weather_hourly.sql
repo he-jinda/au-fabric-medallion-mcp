@@ -16,6 +16,7 @@ SELECT
         WHEN ended.precipitation < {{ var("gold").moderate_rain_mm }} THEN 'LIGHT'
         ELSE 'MODERATE_PLUS'
     END AS rain_band,
+    list_position(['NONE', 'LIGHT', 'MODERATE_PLUS'], rain_band) AS rain_band_sort,
     started.is_forecast OR COALESCE(ended.is_forecast, false) AS is_forecast
 FROM {{ source("gold_input", "silver_weather_hourly") }} AS started
 LEFT JOIN {{ source("gold_input", "silver_weather_hourly") }} AS ended

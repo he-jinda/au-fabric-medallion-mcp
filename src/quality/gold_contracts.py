@@ -13,10 +13,11 @@ from datetime import date
 from pathlib import Path
 from typing import Protocol
 
-from src.quality.contracts import TIMESTAMP_TYPE, Column
+from src.quality.contracts import OUTSIDE_CORRIDOR_CODE, TIMESTAMP_TYPE, Column
 
 DIM_DATE = "dim_date"
 DIM_TIME_HOUR = "dim_time_hour"
+DIM_CORRIDOR = "dim_corridor"
 DIM_STATION = "dim_station_scd2"
 FACT_WEATHER = "fact_weather_hourly"
 FACT_TRAINS = "fact_train_delays"
@@ -35,6 +36,16 @@ MAX_PREDICTION_LEAD_MINUTES = 15
 # rain_band: NONE is 0 mm, LIGHT is below this value, MODERATE_PLUS from it on.
 MODERATE_RAIN_MM = 1.0
 EARTH_RADIUS_KM = 6371.0088
+
+
+# Names for reports, in display order.
+CORRIDOR_NAMES = {
+    "SYD_CBD": "Sydney CBD",
+    "SYD_PARRAMATTA": "Parramatta",
+    "SYD_HORNSBY": "Hornsby",
+    "SYD_CAMPBELLTOWN": "Campbelltown",
+    OUTSIDE_CORRIDOR_CODE: "Outside the corridors",
+}
 
 
 @dataclass(frozen=True)
@@ -131,6 +142,8 @@ def _required(name: str, sql_type: str) -> Column:
 # Sydney calendar day (YYYYMMDD) and half hour (0-47) of a row's event_ts_utc.
 _DATE_AND_TIME = (_required("date_key", "BIGINT"), _required("time_key", "BIGINT"))
 
+# A `*_sort` column orders the text column before it, because Power BI sorts text by
+# the alphabet and Direct Lake tables cannot have calculated columns.
 DIM_DATE_COLUMNS = (
     _required("date_key", "BIGINT"),
     _required("calendar_date", "DATE"),
@@ -142,6 +155,7 @@ DIM_DATE_COLUMNS = (
     _required("financial_year", "VARCHAR"),  # named after the year it ends
     _required("financial_quarter", "BIGINT"),  # July to September is 1
     _required("season", "VARCHAR"),
+    _required("season_sort", "BIGINT"),
     _required("is_weekend", "BOOLEAN"),
     _required("is_nsw_public_holiday", "BOOLEAN"),
     Column("public_holiday_name", "VARCHAR"),
@@ -156,6 +170,15 @@ DIM_TIME_HOUR_COLUMNS = (
     _required("hour_label", "VARCHAR"),
     _required("half_hour_label", "VARCHAR"),
     _required("commute_band", "VARCHAR"),
+    _required("commute_band_sort", "BIGINT"),
+)
+
+# One row per corridor, so that one filter reaches weather, hazards and stations.
+# Trains and the view get it through their station; a second path is ambiguous.
+DIM_CORRIDOR_COLUMNS = (
+    _required("corridor_code", "VARCHAR"),
+    _required("corridor_name", "VARCHAR"),
+    _required("corridor_sort", "BIGINT"),
 )
 
 # station_id, is_sydney_trains_tline and distance_to_corridor_km are not in
@@ -188,6 +211,7 @@ FACT_WEATHER_COLUMNS = (
     # Rain that fell in this hour. Open-Meteo labels it one hour later.
     Column("rain_mm", "DOUBLE"),
     Column("rain_band", "VARCHAR"),
+    Column("rain_band_sort", "BIGINT"),
     _required("is_forecast", "BOOLEAN"),
 )
 
@@ -249,12 +273,17 @@ VIEW_RAIN_DELAY_COLUMNS = (
     _required("latest_observed_delay_seconds", "BIGINT"),
     _required("is_delayed_gt_5min", "BOOLEAN"),
     Column("prediction_lead_minutes", "DOUBLE"),
+    # event_ts_utc of the weather row. Count rainy hours by corridor and this column:
+    # local hours repeat when daylight saving ends.
+    _required("weather_hour_utc", TIMESTAMP_TYPE),
     Column("temperature_c", "DOUBLE"),
     Column("relative_humidity_pct", "DOUBLE"),
     Column("wind_speed_kmh", "DOUBLE"),
     _required("rain_mm", "DOUBLE"),
     _required("rain_band", "VARCHAR"),
+    _required("rain_band_sort", "BIGINT"),
     _required("commute_band", "VARCHAR"),
+    _required("commute_band_sort", "BIGINT"),
     _required("is_working_day", "BOOLEAN"),
 )
 
@@ -264,6 +293,7 @@ _TRAIN_KEY = ("trip_id", "service_date", "stop_id")
 GOLD_TABLES = (
     GoldTable(DIM_DATE, ("date_key",), DIM_DATE_COLUMNS),
     GoldTable(DIM_TIME_HOUR, ("time_key",), DIM_TIME_HOUR_COLUMNS),
+    GoldTable(DIM_CORRIDOR, ("corridor_code",), DIM_CORRIDOR_COLUMNS),
     GoldTable(DIM_STATION, ("station_sk",), DIM_STATION_COLUMNS),
     GoldTable(FACT_WEATHER, ("corridor_code", "event_ts_utc"), FACT_WEATHER_COLUMNS),
     GoldTable(FACT_TRAINS, _TRAIN_KEY, FACT_TRAIN_COLUMNS),
@@ -292,6 +322,7 @@ class BuildGold(Protocol):
         Raises ValueError when the input is missing, incomplete or inconsistent, for
         example a static GTFS capture in which every route_lines is NULL,
         and RuntimeError when a dbt test fails. Both happen before any write.
-        Also raises RuntimeError when a stored table is not as calculated.
+        Also raises RuntimeError when a stored table is not as calculated, or when its
+        columns differ from the contract.
         """
         ...

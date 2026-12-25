@@ -31,7 +31,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Data contract & CI**: `src/quality/contracts.py` with consistency tests, and `ci_tests.yml` (`ruff` + lean and dev `pytest` on push / PR to `main`).
   - [x] **Black-box acceptance tests frozen**: `tests/test_silver_acceptance.py` (normal cases) and `tests/test_silver_adversarial.py` (adversarial cases), each reviewed by the other model.
   - [x] **Silver & A/B benchmark**: Silver, quarantine and audit Delta tables (`src/transform/`, `transform/`); results in `docs/BENCHMARK.md`.
-  - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
+  - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_corridor`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
   - [x] **End-of-phase check of Phase 2** (`skills/phase-review/SKILL.md`): Silver and Gold recalculated on real data without differences; three slow joins fixed.
 - **Next Up (Phase 3 – 4)**:
   - [ ] Local Power BI PBIP/TMDL draft, then Fabric validation, and a strictly read-only `FastMCP` QA server.

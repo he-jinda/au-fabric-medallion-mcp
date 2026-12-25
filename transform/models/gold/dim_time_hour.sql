@@ -9,5 +9,11 @@ SELECT
         WHEN time_key BETWEEN {{ band.first_time_key }} AND {{ band.last_time_key }} THEN {{ sql_string(band.name) }}
         {%- endfor %}
         ELSE {{ sql_string(var("gold").off_peak) }}
-    END AS commute_band
+    END AS commute_band,
+    CASE
+        {%- for band in var("gold").commute_bands %}
+        WHEN time_key BETWEEN {{ band.first_time_key }} AND {{ band.last_time_key }} THEN {{ loop.index }}
+        {%- endfor %}
+        ELSE {{ var("gold").commute_bands | length + 1 }}
+    END AS commute_band_sort
 FROM (SELECT unnest(generate_series(0, 47)) AS time_key)

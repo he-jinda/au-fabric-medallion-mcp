@@ -296,6 +296,8 @@ def test_rain_belongs_to_the_hour_before_its_label(
         "08:00": 0.0,
         "08:30": 0.0,
     }
+    assert view["rain_07:59:59"]["weather_hour_utc"] == at("07:00")
+    assert view["rain_08:00"]["weather_hour_utc"] == at("08:00")
     # 22:00 on 21 December has temperature 0, so 07:00 has 9.
     assert view["rain_07:30"]["temperature_c"] == 9.0
     assert view["rain_07:30"]["wind_speed_kmh"] == 109.0
@@ -306,16 +308,17 @@ def test_rain_belongs_to_the_hour_before_its_label(
 
 
 def test_rain_bands(weather: dict) -> None:
+    columns = ("rain_mm", "rain_band", "rain_band_sort")
     bands = {
-        t: (weather[at(t)]["rain_mm"], weather[at(t)]["rain_band"])
+        t: tuple(weather[at(t)][column] for column in columns)
         for t in ("08:00", "09:00", "10:00", "11:00", "12:00")
     }
     assert bands == {
-        "08:00": (0.0, "NONE"),
-        "09:00": (0.1, "LIGHT"),
-        "10:00": (0.99, "LIGHT"),
-        "11:00": (1.0, "MODERATE_PLUS"),
-        "12:00": (None, None),
+        "08:00": (0.0, "NONE", 1),
+        "09:00": (0.1, "LIGHT", 2),
+        "10:00": (0.99, "LIGHT", 2),
+        "11:00": (1.0, "MODERATE_PLUS", 3),
+        "12:00": (None, None, None),
     }
 
 
@@ -485,6 +488,8 @@ def test_date_and_commute_band(lake: Path, trains: dict) -> None:
     assert {
         t: times[trains[f"band_{t}"]["time_key"]]["commute_band"] for t in BAND_TRAINS
     } == BAND_TRAINS
+    order = {(row["commute_band"], row["commute_band_sort"]) for row in times.values()}
+    assert order == {("AM_PEAK", 1), ("PM_PEAK", 2), (g.OFF_PEAK, 3)}
     midnight = trains["midnight"]
     assert midnight["service_date"] == date(2026, 12, 22)
     assert (midnight["date_key"], midnight["time_key"]) == (20261223, 0)
@@ -498,6 +503,9 @@ def test_daylight_saving_days(lake: Path, weather: dict, view: dict) -> None:
     assert weather[first]["time_key"] == weather[second]["time_key"] == 4
     assert view["april_first_pass"]["rain_mm"] == 0.0
     assert view["april_second_pass"]["rain_mm"] == 3.0
+    # Only the UTC hour tells the two apart, so a report counts rainy hours by it.
+    assert view["april_first_pass"]["weather_hour_utc"] == first
+    assert view["april_second_pass"]["weather_hour_utc"] == second
 
 
 def test_rerun_in_another_time_zone_changes_nothing(

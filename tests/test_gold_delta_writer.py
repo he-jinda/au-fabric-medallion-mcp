@@ -52,6 +52,7 @@ def real(tmp_path_factory: pytest.TempPathFactory) -> Path:
     assert counts == {
         g.DIM_DATE: 1461,
         g.DIM_TIME_HOUR: 48,
+        g.DIM_CORRIDOR: 5,
         g.DIM_STATION: 1213,
         g.FACT_WEATHER: 384,
         g.FACT_TRAINS: 3126,
@@ -236,6 +237,19 @@ def test_schemas_and_protocol(real: Path) -> None:
         assert pa.schema(delta.schema().to_arrow()) == arrow_schema(table.columns)
 
 
+def test_corridor_dimension(real: Path) -> None:
+    corridors = gs.read(real / "lake", g.DIM_CORRIDOR)
+    assert sorted(
+        (r["corridor_sort"], r["corridor_code"], r["corridor_name"]) for r in corridors
+    ) == [
+        (1, "SYD_CBD", "Sydney CBD"),
+        (2, "SYD_PARRAMATTA", "Parramatta"),
+        (3, "SYD_HORNSBY", "Hornsby"),
+        (4, "SYD_CAMPBELLTOWN", "Campbelltown"),
+        (5, c.OUTSIDE_CORRIDOR_CODE, "Outside the corridors"),
+    ]
+
+
 def test_dates(real: Path) -> None:
     dates = {r["calendar_date"]: r for r in gs.read(real / "lake", g.DIM_DATE)}
     assert min(dates) == g.FIRST_DATE and max(dates) == g.LAST_DATE
@@ -250,6 +264,12 @@ def test_dates(real: Path) -> None:
     assert {day: tuple(dates[day][x] for x in columns) for day in EXPECTED_DATES} == (
         EXPECTED_DATES
     )
+    assert {(r["season"], r["season_sort"]) for r in dates.values()} == {
+        ("Summer", 1),
+        ("Autumn", 2),
+        ("Winter", 3),
+        ("Spring", 4),
+    }
     thursday = dates[date(2026, 12, 24)]
     assert (thursday["day_of_week_number"], thursday["day_name"]) == (4, "Thursday")
     assert (thursday["month_name"], thursday["date_key"]) == ("December", 20261224)
@@ -450,8 +470,9 @@ def _stop_twice(bronze: Path, lake: Path) -> None:
             "SELECT * REPLACE (arrival_time_utc + INTERVAL 1 YEAR AS arrival_time_utc)"
             " FROM {}",
         ),
+        _silver(c.SILVER_WEATHER, "SELECT * REPLACE ('X' AS corridor_code) FROM {}"),
     ],
-    ids=["stop twice in one capture", "arrival after dim_date"],
+    ids=["stop twice in one capture", "arrival after dim_date", "unknown corridor"],
 )
 def test_failed_dbt_test_raises_before_any_write(
     small: Path, tmp_path: Path, change: Callable
@@ -497,6 +518,25 @@ def test_unreadable_delta_protocol_raises(small: Path, tmp_path: Path) -> None:
     assert list(gs.versions(lake)) == [g.DIM_DATE]
 
 
+def test_stored_table_with_other_columns_raises(small: Path, tmp_path: Path) -> None:
+    """MERGE would leave out a new column without an error."""
+    shutil.copytree(small / "bronze", tmp_path / "bronze")
+    lake = tmp_path / "lake"
+    shutil.copytree(small / "lake", lake)
+    for table in (g.DIM_STATION, g.VIEW_RAIN_DELAY):
+        rows = gs.open_tables(lake, [table]).table(table).to_arrow_table()
+        shutil.rmtree(lake / table)
+        deltalake.write_deltalake(lake / table, rows.drop_columns(["stop_name"]))
+    before = gs.versions(lake)
+    with pytest.raises(RuntimeError, match=f"{g.DIM_STATION}, {g.VIEW_RAIN_DELAY}"):
+        gs.build_gold(tmp_path / "bronze", lake)
+    # Lost history is reported first: without the old table nobody would notice it.
+    _replace_used_capture(tmp_path / "bronze", lake)
+    with pytest.raises(ValueError, match="capture that is not in Bronze"):
+        gs.build_gold(tmp_path / "bronze", lake)
+    assert gs.versions(lake) == before
+
+
 # --- Empty sources, corrections and interrupted runs -------------------------
 
 
@@ -506,6 +546,7 @@ def test_empty_sources_give_empty_tables(tmp_path: Path) -> None:
     assert counts == {
         g.DIM_DATE: 1461,
         g.DIM_TIME_HOUR: 48,
+        g.DIM_CORRIDOR: 5,
         g.DIM_STATION: 1,
         g.FACT_WEATHER: 0,
         g.FACT_TRAINS: 0,
