@@ -1,7 +1,7 @@
 /// Road hazards from TfNSW Live Traffic. One row per hazard and hour in which it existed.
 table fact_traffic_hazards
 
-	/// Hazards counted once, in the hour in which they began. Hazards that began before the first capture are left out.
+	/// Hazards counted once, in the hour in which they began. Hazards that began before the hour of the first capture are left out.
 	measure 'New Incidents' = CALCULATE(COUNTROWS(fact_traffic_hazards), KEEPFILTERS(fact_traffic_hazards[is_first_hour] = TRUE()))
 		formatString: #,0
 		displayFolder: Road hazards
@@ -130,7 +130,7 @@ table fact_traffic_hazards
 		summarizeBy: none
 		sourceColumn: last_seen_ts_utc
 
-	/// First hour of the hazard in this table.
+	/// The hour in which TfNSW created the hazard. A hazard from before the hour of the first capture has no such row.
 	column is_first_hour
 		dataType: boolean
 		summarizeBy: none

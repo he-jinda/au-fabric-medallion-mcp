@@ -68,7 +68,7 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
 | 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark ([results](docs/BENCHMARK.md)) | Done |
 | 3 | [Read-only MCP QA server](mcp_server/README.md), Microsoft Fabric validation | In progress — MCP server done, Fabric planned |
-| 4 | [Power BI semantic model and report](fabric/README.md), data dictionary, portfolio polish | In progress — local model and six-page report done |
+| 4 | [Power BI semantic model and report](fabric/README.md), [data dictionary](docs/DATA_DICTIONARY.md), portfolio polish | In progress — local model, six-page report and data dictionary done |
 
 The authoritative status, guardrails and AI review rules are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); key architectural trade-offs live in [`docs/ADR/`](docs/ADR/).
 
@@ -94,8 +94,8 @@ src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 src/quality/         contracts.py (Silver) and gold_contracts.py (Gold): rules, limits, keys and schemas
 src/transform/       builds the Silver, quarantine, audit and Gold Delta tables
 transform/           dbt-duckdb project: staging, Silver and Gold models and tests
-tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold, Power BI, MCP) and a small real-data fixture
-docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
+tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold, Power BI, MCP, data dictionary) and a small real-data fixture
+docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
 fabric/              Power BI project: semantic model (TMDL) and report (PBIR)
 mcp_server/          read-only MCP server with four checks of the lakehouse for AI assistants

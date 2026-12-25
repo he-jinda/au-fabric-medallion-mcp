@@ -18,7 +18,7 @@ table vw_rain_vs_train_delay_impact
 		formatString: #,0
 		displayFolder: Rain and delays
 
-	/// On-time share of the matched stop records. It differs from On-Time %, which also covers stops outside the corridors.
+	/// On-time share of the matched stop records. It differs from On-Time %, which also covers stops outside the corridors and hours without past weather.
 	measure 'Matched On-Time %' = IF(NOT ISBLANK([Matched Late %]), 1 - [Matched Late %])
 		formatString: 0.0%
 		displayFolder: Rain and delays
@@ -48,7 +48,7 @@ table vw_rain_vs_train_delay_impact
 		formatString: #,0
 		displayFolder: Rain and delays
 
-	/// Stop records and hours behind the highest rain band, for the current filters. A selected rain band does not change it.
+	/// Stop records, hours and days behind the highest rain band, for the current filters. A selected rain band does not change it.
 	measure 'Rain Note' =
 				"Rain of 1 mm or more: " & FORMAT(CALCULATE([Matched Stop Records], vw_rain_vs_train_delay_impact[rain_band] = "MODERATE_PLUS") + 0, "#,0")
 					& " stop records. Clock hours: " & CALCULATE([Clock Hours], vw_rain_vs_train_delay_impact[rain_band] = "MODERATE_PLUS") + 0
@@ -164,13 +164,13 @@ table vw_rain_vs_train_delay_impact
 		summarizeBy: none
 		sourceColumn: line_code
 
-	/// SUBURBAN is T1 to T9, INTERCITY is the longer lines, NON_PASSENGER carries no passengers.
+	/// SUBURBAN is T1 to T9, INTERCITY is the longer lines. Trains without passengers are not in this table.
 	column service_group
 		dataType: string
 		summarizeBy: none
 		sourceColumn: service_group
 
-	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork.
+	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork, ADDED for extra trips. Blank when the feed sends none.
 	column trip_schedule_relationship
 		dataType: string
 		isHidden
@@ -184,13 +184,13 @@ table vw_rain_vs_train_delay_impact
 		summarizeBy: none
 		sourceColumn: latest_observed_delay_seconds
 
-	/// The latest published delay is more than 5 minutes. Blank without a delay.
+	/// The latest published delay is more than 5 minutes.
 	column is_delayed_gt_5min
 		dataType: boolean
 		summarizeBy: none
 		sourceColumn: is_delayed_gt_5min
 
-	/// Minutes between the capture and the arrival. A negative value was published after the arrival.
+	/// Minutes from the capture that published the delay to the arrival. Negative when it was published after the arrival.
 	column prediction_lead_minutes
 		dataType: double
 		summarizeBy: none
@@ -242,7 +242,7 @@ table vw_rain_vs_train_delay_impact
 		summarizeBy: none
 		sourceColumn: rain_band_sort
 
-	/// AM_PEAK is 07:00 to 09:30, PM_PEAK is 16:30 to 19:00, OFF_PEAK is the rest. For trains only: weather and hazards are hourly.
+	/// AM_PEAK is 07:00 to before 09:30, PM_PEAK is 16:30 to before 19:00, OFF_PEAK is the rest.
 	column commute_band
 		dataType: string
 		isHidden
