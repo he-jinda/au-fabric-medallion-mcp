@@ -33,6 +33,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+            requirements-mcp.txt
             constraints-dev.txt
 
       - name: Verify lean ingestion environment (scheduled_ingest.yml parity)
@@ -42,9 +43,9 @@ jobs:
           pip check
           pytest -v
 
-      - name: Install pinned transform & lint dependencies (ADR-003)
+      - name: Install pinned transform, lint & MCP dependencies (ADR-003)
         run: |
-          pip install -r requirements-dev.txt -c constraints-dev.txt
+          pip install -r requirements-dev.txt -r requirements-mcp.txt -c constraints-dev.txt
           pip check
 
       - name: Lint and check formatting with Ruff
@@ -52,6 +53,6 @@ jobs:
           ruff check .
           ruff format --check .
 
-      - name: Run full test suite including dbt-duckdb & Delta Lake smoke guardrails
+      - name: Run full test suite including dbt-duckdb, Delta Lake & the MCP server
         run: |
           pytest -v -n auto --dist worksteal -W error::DeprecationWarning

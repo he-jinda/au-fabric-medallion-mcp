@@ -32,7 +32,7 @@ flowchart LR
     end
 
     FB["Microsoft Fabric<br/>Lakehouse validation"]
-    PBI["Power BI<br/>TMDL semantic model"]
+    PBI["Power BI<br/>TMDL semantic model and report"]
     MCP["Read-only MCP<br/>QA server"]
 
     OM --> GA
@@ -45,10 +45,11 @@ flowchart LR
     SV --> GD
     BR --> GD
     QR --> GD
+    GD --> PBI
     GD -.-> FB
     FB -.-> PBI
-    GD -.-> MCP
-    QR -.-> MCP
+    GD --> MCP
+    QR --> MCP
 ```
 
 Solid arrows are built and running; dashed arrows are planned (see [Current Status](#current-status)).
@@ -66,8 +67,8 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 | 0 | Project charter, governance, AI agent guardrails | Done |
 | 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
 | 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark ([results](docs/BENCHMARK.md)) | Done |
-| 3 | Read-only MCP QA server, Microsoft Fabric validation | Planned |
-| 4 | Power BI semantic model (TMDL), data dictionary, portfolio polish | Planned |
+| 3 | [Read-only MCP QA server](mcp_server/README.md), Microsoft Fabric validation | In progress — MCP server done, Fabric planned |
+| 4 | [Power BI semantic model and report](fabric/README.md), data dictionary, portfolio polish | In progress — local model and six-page report done |
 
 The authoritative status, guardrails and AI review rules are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); key architectural trade-offs live in [`docs/ADR/`](docs/ADR/).
 
@@ -93,10 +94,12 @@ src/ingestion/       base_extractor.py, cadence.py and one extractor per source
 src/quality/         contracts.py (Silver) and gold_contracts.py (Gold): rules, limits, keys and schemas
 src/transform/       builds the Silver, quarantine, audit and Gold Delta tables
 transform/           dbt-duckdb project: staging, Silver and Gold models and tests
-tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold) and a small real-data fixture
+tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold, Power BI, MCP) and a small real-data fixture
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY (Phase 4) and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
-fabric/ mcp_server/ templates/   scaffolds for Phases 3–4
+fabric/              Power BI project: semantic model (TMDL) and report (PBIR)
+mcp_server/          read-only MCP server with four checks of the lakehouse for AI assistants
+templates/           scaffold for Phase 4
 ```
 
 Raw captures are never committed to `main`, except a 0.4 MB test fixture in `tests/fixtures/`. Snapshots live only on the [`data-snapshots`](https://github.com/he-jinda/au-fabric-medallion-mcp/tree/data-snapshots) branch.
@@ -129,7 +132,11 @@ tar -xf data/bronze/snapshots.tar -C data
 python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 python -m src.transform.gold_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 
-# Run every test, including the transform, Silver and Gold tests
+# Let an AI assistant check the tables (read-only, see mcp_server/README.md)
+pip install -r requirements-mcp.txt -c constraints-dev.txt
+python mcp_server/server.py --lakehouse-root data/lakehouse
+
+# Run every test, including the transform, Silver, Gold and MCP tests
 pytest -n auto --dist worksteal
 ```
 

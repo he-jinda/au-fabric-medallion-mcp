@@ -67,8 +67,9 @@ au-fabric-medallion-mcp/
 │       ├── SydneyTransportWeather.SemanticModel/  # TMDL tables, relationships & DAX measures
 │       └── SydneyTransportWeather.Report/         # PBIR report pages
 ├── mcp_server/
-│   ├── server.py                     # Read-only FastMCP + DuckDB QA server
-│   └── requirements.txt
+│   ├── server.py                     # Read-only FastMCP server with fixed tools
+│   ├── checks.py                     # The checks behind the tools (DuckDB, locked)
+│   └── README.md
 ├── skills/
 │   ├── core-data-qa/SKILL.md         # 80% platform-agnostic data engineering SOP
 │   ├── project-sydney-fabric/SKILL.md  # 20% Microsoft Fabric & Power BI SOP
@@ -105,8 +106,10 @@ au-fabric-medallion-mcp/
 ├── GEMINI.md                         # Antigravity / Gemini entry file (@./AGENTS.md)
 ├── LICENSE                           # MIT (code only; third-party data licences are in README.md)
 ├── README.md
+├── .mcp.json                         # Offers the MCP server to Claude Code
 ├── requirements.txt                  # Lean ingestion-only dependencies (scheduled_ingest.yml)
 ├── requirements-dev.txt              # dbt-duckdb, deltalake, ruff for Phase 2-4 & CI
+├── requirements-mcp.txt              # fastmcp, deltalake for the read-only MCP server
 └── constraints-dev.txt               # Pinned verified Python 3.12 package set for CI & benchmark arms
 ```
 
@@ -157,7 +160,7 @@ au-fabric-medallion-mcp/
   - End-of-phase check: with nine weeks of copied captures (4.4 million train rows), Silver took 80–86 s with up to 6.4 GB of memory, and Gold 59 s with 2.7 GB, on a 20-thread workstation. The Fabric default of 2 vCores and 16 GB is not tested yet.
   - Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
-  - Implement read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`).
+  - Done: read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`, `summarize_rain_vs_delays`).
   - Start the 60-day Fabric trial only when the notebook and the report are ready to run, because the capacity and its items stop working when the trial ends. Check account eligibility first, and keep all evidence (definitions, screenshots, run times) in Git.
   - Add a maintenance step (`optimize.compact()`, `vacuum()` with an explicit retention): each full rebuild rewrites the tables, so storage grows with every run.
   - `ci_tests.yml` already runs `pytest`, `ruff` and, through the tests, `dbt build`; validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
@@ -165,6 +168,6 @@ au-fabric-medallion-mcp/
   - Draft the model and report locally in Power BI Desktop first. Candidate tool for the semantic model: Microsoft's local Power BI Modeling MCP server (generally available), used only on the PBIP files in Git; it cannot edit report pages, which are PBIR files.
   - Compare the three rain bands and give no single rainy-versus-dry figure: moving the limit from 0.1 to 1.0 mm reversed the result in the first days of data. Decide about wind after 30 days of captures; one corridor-hour had 30 km/h or more by 2026-12-25.
   - Show the number of rainy hours next to every rain figure: trains in the same hour share the same weather, so thousands of rows can stand for a few hours.
-  - Build Power BI PBIP/TMDL semantic model + explicit DAX measures (delay and on-time share by rain band and by line) + interactive report under `fabric/workspace/`.
+  - Done locally: Power BI PBIP/TMDL semantic model + explicit DAX measures (delay and on-time share by rain band and by line) + interactive report under `fabric/workspace/`.
   - Known limits for the data dictionary: a train that the feed still shows after midnight counts on two service dates (332 of 213,388 rows by 2026-12-25, with the same arrival time); 873 of 192,277 rows in the on-time rate have a delay published more than an hour after arrival; nine long-term roadworks make up 73% of the hazard hours.
   - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.

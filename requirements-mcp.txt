@@ -1,0 +1,7 @@
+# Read-only MCP server for checking the lakehouse with an AI assistant (Python 3.12).
+# Kept separate from requirements.txt so scheduled_ingest.yml stays lean.
+-r requirements.txt
+-c constraints-dev.txt
+
+deltalake>=1.7.0,<2.0.0
+fastmcp>=4.2.11,<5.0.0
