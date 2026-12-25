@@ -1,0 +1,73 @@
+{
+  "name": "Sydney Transport",
+  "dataColors": [
+    "#257de0",
+    "#0f4a96",
+    "#84b9f3",
+    "#1b64be",
+    "#519ced",
+    "#0e3d7e"
+  ],
+  "background": "#ffffff",
+  "foreground": "#191919",
+  "tableAccent": "#257de0",
+  "textClasses": {
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 12,
+      "color": "#191919"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#191919"
+    }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "title": [
+          {
+            "fontColor": {
+              "solid": {
+                "color": "#191919"
+              }
+            },
+            "fontSize": 12,
+            "titleWrap": true
+          }
+        ],
+        "background": [
+          {
+            "show": true,
+            "color": {
+              "solid": {
+                "color": "#ffffff"
+              }
+            },
+            "transparency": 0
+          }
+        ],
+        "border": [
+          {
+            "show": false
+          }
+        ]
+      }
+    },
+    "page": {
+      "*": {
+        "background": [
+          {
+            "color": {
+              "solid": {
+                "color": "#f7f7f7"
+              }
+            },
+            "transparency": 0
+          }
+        ]
+      }
+    }
+  }
+}

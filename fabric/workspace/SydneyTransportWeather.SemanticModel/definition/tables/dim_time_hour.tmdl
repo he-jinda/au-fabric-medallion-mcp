@@ -1,0 +1,50 @@
+/// One row per half hour of the Sydney day, with the commute band.
+table dim_time_hour
+
+	/// Half hour of the Sydney day, from 0 to 47.
+	column time_key
+		dataType: int64
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: time_key
+
+	/// Hour of the Sydney day, 0 to 23.
+	column hour_of_day
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: hour_of_day
+
+	/// Hour as text, for an axis.
+	column hour_label
+		dataType: string
+		summarizeBy: none
+		sourceColumn: hour_label
+
+	/// Half hour as text, for an axis.
+	column half_hour_label
+		dataType: string
+		summarizeBy: none
+		sourceColumn: half_hour_label
+
+	/// AM_PEAK is 07:00 to 09:30, PM_PEAK is 16:30 to 19:00, OFF_PEAK is the rest. For trains only: weather and hazards are hourly.
+	column commute_band
+		dataType: string
+		summarizeBy: none
+		sourceColumn: commute_band
+		sortByColumn: commute_band_sort
+
+	/// Sorts commute_band.
+	column commute_band_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: commute_band_sort
+
+	partition dim_time_hour = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\dim_time_hour"))
+				in
+					Source

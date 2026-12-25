@@ -1,0 +1,55 @@
+relationship fact_weather_hourly_corridor_code
+	fromColumn: fact_weather_hourly.corridor_code
+	toColumn: dim_corridor.corridor_code
+
+relationship fact_traffic_hazards_corridor_code
+	fromColumn: fact_traffic_hazards.corridor_code
+	toColumn: dim_corridor.corridor_code
+
+relationship dim_station_scd2_corridor_code
+	fromColumn: dim_station_scd2.corridor_code
+	toColumn: dim_corridor.corridor_code
+
+relationship fact_train_delays_station_sk
+	fromColumn: fact_train_delays.station_sk
+	toColumn: dim_station_scd2.station_sk
+
+relationship vw_rain_vs_train_delay_impact_station_sk
+	fromColumn: vw_rain_vs_train_delay_impact.station_sk
+	toColumn: dim_station_scd2.station_sk
+
+relationship fact_weather_hourly_date_key
+	fromColumn: fact_weather_hourly.date_key
+	toColumn: dim_date.date_key
+
+relationship fact_weather_hourly_time_key
+	fromColumn: fact_weather_hourly.time_key
+	toColumn: dim_time_hour.time_key
+
+relationship fact_traffic_hazards_date_key
+	fromColumn: fact_traffic_hazards.date_key
+	toColumn: dim_date.date_key
+
+relationship fact_traffic_hazards_time_key
+	fromColumn: fact_traffic_hazards.time_key
+	toColumn: dim_time_hour.time_key
+
+relationship fact_train_delays_date_key
+	fromColumn: fact_train_delays.date_key
+	toColumn: dim_date.date_key
+
+relationship fact_train_delays_time_key
+	fromColumn: fact_train_delays.time_key
+	toColumn: dim_time_hour.time_key
+
+relationship vw_rain_vs_train_delay_impact_date_key
+	fromColumn: vw_rain_vs_train_delay_impact.date_key
+	toColumn: dim_date.date_key
+
+relationship vw_rain_vs_train_delay_impact_time_key
+	fromColumn: vw_rain_vs_train_delay_impact.time_key
+	toColumn: dim_time_hour.time_key
+
+relationship silver_quarantine__batch_id
+	fromColumn: silver_quarantine._batch_id
+	toColumn: audit_pipeline_runs._batch_id

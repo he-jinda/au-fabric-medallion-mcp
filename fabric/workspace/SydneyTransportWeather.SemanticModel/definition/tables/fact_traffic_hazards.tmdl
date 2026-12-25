@@ -1,0 +1,151 @@
+/// Road hazards from TfNSW Live Traffic. One row per hazard and hour in which it existed.
+table fact_traffic_hazards
+
+	/// Hazards counted once, in the hour in which they began. Hazards that began before the first capture are left out.
+	measure 'New Incidents' = CALCULATE(COUNTROWS(fact_traffic_hazards), KEEPFILTERS(fact_traffic_hazards[is_first_hour] = TRUE()))
+		formatString: #,0
+		displayFolder: Road hazards
+
+	/// New incidents in hours with a capture and rain data (no forecast). ADVERSE WEATHER is left out, because it already means bad weather.
+	measure 'New Incidents Captured' =
+			VAR RainHours = CALCULATETABLE(SUMMARIZE(fact_weather_hourly, fact_weather_hourly[corridor_code], fact_weather_hourly[event_ts_utc]), KEEPFILTERS(fact_weather_hourly[is_forecast] = FALSE()), KEEPFILTERS(NOT ISBLANK(fact_weather_hourly[rain_band])))
+			RETURN
+				CALCULATE(
+					[New Incidents],
+					KEEPFILTERS(fact_traffic_hazards[was_captured] = TRUE()),
+					KEEPFILTERS(fact_traffic_hazards[main_category] <> "ADVERSE WEATHER"),
+					KEEPFILTERS(TREATAS(RainHours, fact_traffic_hazards[corridor_code], fact_traffic_hazards[event_ts_utc]))
+				)
+		formatString: #,0
+		displayFolder: Road hazards
+
+	/// New Incidents Captured for every 100 Corridor Hours Captured, so that a rare rain band can be compared with a common one. Blank when only ADVERSE WEATHER is selected.
+	measure 'Incidents per 100 Corridor Hours' =
+			VAR CountedTypes = EXCEPT(VALUES(fact_traffic_hazards[main_category]), {"ADVERSE WEATHER"})
+			RETURN
+				IF(
+					NOT ISEMPTY(CountedTypes) && NOT ISBLANK([Corridor Hours Captured]),
+					DIVIDE([New Incidents Captured] + 0, [Corridor Hours Captured]) * 100
+				)
+		formatString: 0.0
+		displayFolder: Road hazards
+
+	/// Period of the hazard data and the number of hours with a capture. Filters do not change it.
+	measure 'Hazard Note' =
+			VAR FirstText = FORMAT(CALCULATE(MIN(dim_date[calendar_date]), REMOVEFILTERS(), fact_traffic_hazards), "d mmm yyyy", "en-US")
+			VAR LastText = FORMAT(CALCULATE(MAX(dim_date[calendar_date]), REMOVEFILTERS(), fact_traffic_hazards), "d mmm yyyy", "en-US")
+			VAR Days = CALCULATE(DISTINCTCOUNT(fact_traffic_hazards[date_key]), REMOVEFILTERS())
+			VAR AllHours = CALCULATE(DISTINCTCOUNT(fact_traffic_hazards[event_ts_utc]), REMOVEFILTERS())
+			VAR CapturedHours = CALCULATE(DISTINCTCOUNT(fact_traffic_hazards[event_ts_utc]), REMOVEFILTERS(), fact_traffic_hazards[was_captured] = TRUE())
+			RETURN
+				"Hazards from " & FirstText & " to " & LastText & " (" & Days & " days). A capture ran in " & CapturedHours & " of " & AllHours & " hours."
+					& IF(Days < 30, " Fewer than 30 days: this checks the pipeline and is not a finding.")
+		displayFolder: Road hazards
+
+	/// TfNSW id of the hazard.
+	column hazard_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: hazard_id
+
+	/// Start of the hour, UTC.
+	column event_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: event_ts_utc
+
+	/// Sydney calendar day as YYYYMMDD.
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	/// Half hour of the Sydney day, from 0 to 47.
+	column time_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: time_key
+
+	/// Code of the corridor. Use corridor_name in reports.
+	column corridor_code
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: corridor_code
+
+	/// Type of hazard, for example CRASH.
+	column main_category
+		dataType: string
+		summarizeBy: none
+		sourceColumn: main_category
+
+	/// Road of the hazard.
+	column road_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: road_name
+
+	/// Suburb of the hazard.
+	column suburb
+		dataType: string
+		summarizeBy: none
+		sourceColumn: suburb
+
+	/// TfNSW marks the hazard as major.
+	column is_major
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_major
+
+	/// Latitude of the hazard.
+	column latitude
+		dataType: double
+		summarizeBy: none
+		sourceColumn: latitude
+
+	/// Longitude of the hazard.
+	column longitude
+		dataType: double
+		summarizeBy: none
+		sourceColumn: longitude
+
+	/// Time at which TfNSW created the hazard, UTC.
+	column created_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: created_ts_utc
+
+	/// Last capture that contains the hazard, UTC.
+	column last_seen_ts_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: last_seen_ts_utc
+
+	/// First hour of the hazard in this table.
+	column is_first_hour
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_first_hour
+
+	/// A hazard capture ran in this hour. It is false mostly at night.
+	column was_captured
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: was_captured
+
+	partition fact_traffic_hazards = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\fact_traffic_hazards"))
+				in
+					Source

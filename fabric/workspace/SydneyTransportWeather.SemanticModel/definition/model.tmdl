@@ -1,0 +1,20 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table dim_date
+ref table dim_time_hour
+ref table dim_corridor
+ref table dim_station_scd2
+ref table fact_weather_hourly
+ref table fact_train_delays
+ref table fact_traffic_hazards
+ref table vw_rain_vs_train_delay_impact
+ref table audit_pipeline_runs
+ref table silver_quarantine
+ref table late_limit
+
+ref cultureInfo en-US

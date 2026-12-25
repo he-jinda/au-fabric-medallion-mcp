@@ -1,0 +1,593 @@
+cultureInfo en-US
+
+	linguisticMetadata =
+			{
+			  "Version": "1.0.0",
+			  "Language": "en-US",
+			  "DynamicImprovement": "HighConfidence",
+			  "Entities": {
+			    "fact_train_delays": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "train stops": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "train delays": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_traffic_hazards": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_traffic_hazards"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "road hazards": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "incidents": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "traffic incidents": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_weather_hourly": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_weather_hourly"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "weather": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "vw_rain_vs_train_delay_impact": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "vw_rain_vs_train_delay_impact"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "trains and rain": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "dim_station_scd2": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "dim_station_scd2"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "stations": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "platforms": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "dim_corridor": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "dim_corridor"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "corridors": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "areas": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "audit_pipeline_runs": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "audit_pipeline_runs"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "captures": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "pipeline runs": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "silver_quarantine": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "silver_quarantine"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "rejected rows": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "quarantine": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.on_time": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "On-Time %"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "punctuality": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "on time rate": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "on time performance": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.late": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "Late %"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "late share": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "delay rate": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "share of late trains": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.avg_delay_min": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "Avg Delay (min)"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "average delay": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "mean delay": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.cancelled": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "Cancelled %"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "cancellation rate": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.stop_records": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "Stop Records"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "number of stops": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.trips": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "Trips"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "number of trains": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "services": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.line_code": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "line_code"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "line": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "train line": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_train_delays.service_group": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_train_delays",
+			          "ConceptualProperty": "service_group"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "train type": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "vw_rain_vs_train_delay_impact.matched_on_time": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "vw_rain_vs_train_delay_impact",
+			          "ConceptualProperty": "Matched On-Time %"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "punctuality in rain": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "vw_rain_vs_train_delay_impact.matched_late": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "vw_rain_vs_train_delay_impact",
+			          "ConceptualProperty": "Matched Late %"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "late share in rain": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "vw_rain_vs_train_delay_impact.rain_band": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "vw_rain_vs_train_delay_impact",
+			          "ConceptualProperty": "rain_band"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "rain level": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "rain intensity": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "vw_rain_vs_train_delay_impact.clock_hours": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "vw_rain_vs_train_delay_impact",
+			          "ConceptualProperty": "Clock Hours"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "hours of data": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_traffic_hazards.new_incidents": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_traffic_hazards",
+			          "ConceptualProperty": "New Incidents"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "number of incidents": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "crashes and breakdowns": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_traffic_hazards.main_category": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_traffic_hazards",
+			          "ConceptualProperty": "main_category"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "incident type": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "hazard type": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "fact_traffic_hazards.incidents_per_100_corridor_hours": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "fact_traffic_hazards",
+			          "ConceptualProperty": "Incidents per 100 Corridor Hours"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "incident rate": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "dim_corridor.corridor_name": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "dim_corridor",
+			          "ConceptualProperty": "corridor_name"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "corridor": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "area": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "dim_time_hour.commute_band": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "dim_time_hour",
+			          "ConceptualProperty": "commute_band"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "peak": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "rush hour": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "dim_date.financial_year": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "dim_date",
+			          "ConceptualProperty": "financial_year"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "fiscal year": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "FY": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "audit_pipeline_runs.captures": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "audit_pipeline_runs",
+			          "ConceptualProperty": "Captures"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "number of captures": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "audit_pipeline_runs.unexplained_rows": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "audit_pipeline_runs",
+			          "ConceptualProperty": "Unexplained Rows"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "lost rows": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "missing rows": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "silver_quarantine.set_aside_rows": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "silver_quarantine",
+			          "ConceptualProperty": "Set Aside Rows"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "rejected row count": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    },
+			    "silver_quarantine.rule_failed": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "silver_quarantine",
+			          "ConceptualProperty": "rule_failed"
+			        }
+			      },
+			      "State": "Authored",
+			      "Terms": [
+			        {
+			          "reason": {
+			            "State": "Authored"
+			          }
+			        },
+			        {
+			          "failed check": {
+			            "State": "Authored"
+			          }
+			        }
+			      ]
+			    }
+			  }
+			}
+		contentType: json

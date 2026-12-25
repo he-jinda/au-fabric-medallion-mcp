@@ -1,0 +1,32 @@
+/// The four weather corridors, and one row for everything outside them.
+table dim_corridor
+
+	/// Code of the corridor. Use corridor_name in reports.
+	column corridor_code
+		dataType: string
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: corridor_code
+
+	/// Name of the corridor.
+	column corridor_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: corridor_name
+		sortByColumn: corridor_sort
+
+	/// Sorts corridor_name.
+	column corridor_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: corridor_sort
+
+	partition dim_corridor = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\dim_corridor"))
+				in
+					Source

@@ -1,0 +1,273 @@
+/// Train stops that count in the on-time figures, matched to the weather of their corridor and hour. Only the four corridors, and no forecast hours.
+table vw_rain_vs_train_delay_impact
+
+	/// Period and number of days of the stop records that are matched to weather, with a warning while there are fewer than 30 days. Filters do not change it.
+	measure 'Matched Data Note' =
+			VAR FirstDay = CALCULATE(MIN(vw_rain_vs_train_delay_impact[date_key]), REMOVEFILTERS())
+			VAR LastDay = CALCULATE(MAX(vw_rain_vs_train_delay_impact[date_key]), REMOVEFILTERS())
+			VAR Days = CALCULATE([Weather Days], REMOVEFILTERS())
+			VAR FirstText = FORMAT(LOOKUPVALUE(dim_date[calendar_date], dim_date[date_key], FirstDay), "d mmm yyyy", "en-US")
+			VAR LastText = FORMAT(LOOKUPVALUE(dim_date[calendar_date], dim_date[date_key], LastDay), "d mmm yyyy", "en-US")
+			RETURN
+				"Trains matched to past weather from " & FirstText & " to " & LastText & " (" & Days & " days). Hours that were still a forecast are left out."
+					& IF(Days < 30, " Fewer than 30 days: this checks the pipeline and is not a finding.")
+		displayFolder: Rain and delays
+
+	/// Stop records in the four corridors that are matched to an hour of weather that is no longer a forecast.
+	measure 'Matched Stop Records' = COUNTROWS(vw_rain_vs_train_delay_impact)
+		formatString: #,0
+		displayFolder: Rain and delays
+
+	/// On-time share of the matched stop records. It differs from On-Time %, which also covers stops outside the corridors.
+	measure 'Matched On-Time %' = IF(NOT ISBLANK([Matched Late %]), 1 - [Matched Late %])
+		formatString: 0.0%
+		displayFolder: Rain and delays
+
+	/// Share of matched stop records with a delay of more than 5 minutes.
+	measure 'Matched Late %' = DIVIDE(CALCULATE(COUNTROWS(vw_rain_vs_train_delay_impact), KEEPFILTERS(vw_rain_vs_train_delay_impact[is_delayed_gt_5min] = TRUE())) + 0, [Matched Stop Records])
+		formatString: 0.0%
+		displayFolder: Rain and delays
+
+	/// Mean delay of the matched stop records in minutes. Early trains count as negative.
+	measure 'Matched Avg Delay (min)' = DIVIDE(AVERAGE(vw_rain_vs_train_delay_impact[latest_observed_delay_seconds]), 60)
+		formatString: 0.00
+		displayFolder: Rain and delays
+
+	/// Pairs of corridor and hour behind the figure. All trains in one pair share the same weather.
+	measure 'Corridor Hours' = COUNTROWS(SUMMARIZE(vw_rain_vs_train_delay_impact, vw_rain_vs_train_delay_impact[corridor_code], vw_rain_vs_train_delay_impact[weather_hour_utc]))
+		formatString: #,0
+		displayFolder: Rain and delays
+
+	/// Different hours behind the figure. Corridors with the same rain in the same hour count once, so this is the most careful sample size.
+	measure 'Clock Hours' = DISTINCTCOUNT(vw_rain_vs_train_delay_impact[weather_hour_utc])
+		formatString: #,0
+		displayFolder: Rain and delays
+
+	/// Different Sydney days behind the figure.
+	measure 'Weather Days' = DISTINCTCOUNT(vw_rain_vs_train_delay_impact[date_key])
+		formatString: #,0
+		displayFolder: Rain and delays
+
+	/// Stop records and hours behind the highest rain band, for the current filters. A selected rain band does not change it.
+	measure 'Rain Note' =
+				"Rain of 1 mm or more: " & FORMAT(CALCULATE([Matched Stop Records], vw_rain_vs_train_delay_impact[rain_band] = "MODERATE_PLUS") + 0, "#,0")
+					& " stop records. Clock hours: " & CALCULATE([Clock Hours], vw_rain_vs_train_delay_impact[rain_band] = "MODERATE_PLUS") + 0
+					& ". Days: " & CALCULATE([Weather Days], vw_rain_vs_train_delay_impact[rain_band] = "MODERATE_PLUS") + 0 & "."
+		displayFolder: Rain and delays
+
+	/// Matched Late % for groups with at least 100 stop records. Blank for smaller groups.
+	measure 'Matched Late % (100+)' = IF([Matched Stop Records] >= 100, [Matched Late %])
+		formatString: 0.0%
+		displayFolder: Rain and delays
+
+	/// Matched On-Time % for groups with at least 100 stop records. Blank for smaller groups.
+	measure 'Matched On-Time % (100+)' = IF([Matched Stop Records] >= 100, [Matched On-Time %])
+		formatString: 0.0%
+		displayFolder: Rain trend
+
+	/// Matched On-Time % (100+) for the latest six days in the selection. Blank for other days, so that the days fit side by side.
+	measure 'On-Time % by Hour' =
+			VAR SelectedDays = CALCULATETABLE(VALUES(vw_rain_vs_train_delay_impact[date_key]), ALLSELECTED())
+			VAR LatestDays = TOPN(6, SelectedDays, vw_rain_vs_train_delay_impact[date_key], DESC)
+			RETURN
+				IF(SELECTEDVALUE(dim_date[date_key]) IN LatestDays, [Matched On-Time % (100+)])
+		formatString: 0.0%
+		displayFolder: Rain trend
+
+	/// Share of matched stop records with a delay above the limit from the late_limit table. At 5 minutes it equals Matched Late %.
+	measure 'Later Than Limit %' =
+			VAR LimitMinutes = SELECTEDVALUE(late_limit[minutes])
+			RETURN
+				IF(
+					NOT ISBLANK(LimitMinutes),
+					DIVIDE(CALCULATE(COUNTROWS(vw_rain_vs_train_delay_impact), KEEPFILTERS(vw_rain_vs_train_delay_impact[latest_observed_delay_seconds] > LimitMinutes * 60)) + 0, [Matched Stop Records])
+				)
+		formatString: 0.0%
+		displayFolder: Rain trend
+
+	/// Why the report has no wind figures yet. Filters do not change it.
+	measure 'Wind Note' =
+			VAR Windy = CALCULATE([Corridor Hours], REMOVEFILTERS(), vw_rain_vs_train_delay_impact[wind_speed_kmh] >= 30) + 0
+			VAR AllHours = CALCULATE([Corridor Hours], REMOVEFILTERS())
+			VAR Days = CALCULATE([Weather Days], REMOVEFILTERS())
+			RETURN
+				"Wind is not in this report yet: " & Windy & " of " & AllHours & " corridor hours had wind of 30 km/h or more."
+					& IF(Days < 30, " The decision follows when there are 30 days of data.")
+		displayFolder: Rain and delays
+
+	/// GTFS id of the trip. It repeats on other days.
+	column trip_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: trip_id
+
+	/// Sydney day on which the trip was seen.
+	column service_date
+		dataType: dateTime
+		formatString: d mmm yyyy
+		summarizeBy: none
+		sourceColumn: service_date
+
+	/// GTFS id of the platform.
+	column stop_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: stop_id
+
+	/// Key of one version of a platform.
+	column station_sk
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: station_sk
+
+	/// GTFS id of the station that the platform belongs to.
+	column station_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: station_id
+
+	/// Name of the platform.
+	column stop_name
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: stop_name
+
+	/// Sydney calendar day as YYYYMMDD.
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	/// Half hour of the Sydney day, from 0 to 47.
+	column time_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: time_key
+
+	/// Code of the corridor. Use corridor_name in reports.
+	column corridor_code
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: corridor_code
+
+	/// Line of the train, from its own route. For example T1 or CCN.
+	column line_code
+		dataType: string
+		summarizeBy: none
+		sourceColumn: line_code
+
+	/// SUBURBAN is T1 to T9, INTERCITY is the longer lines, NON_PASSENGER carries no passengers.
+	column service_group
+		dataType: string
+		summarizeBy: none
+		sourceColumn: service_group
+
+	/// SCHEDULED for normal trips, REPLACEMENT mostly for changed trips during trackwork.
+	column trip_schedule_relationship
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: trip_schedule_relationship
+
+	/// Latest published delay in seconds. Negative is early.
+	column latest_observed_delay_seconds
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: latest_observed_delay_seconds
+
+	/// The latest published delay is more than 5 minutes. Blank without a delay.
+	column is_delayed_gt_5min
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_delayed_gt_5min
+
+	/// Minutes between the capture and the arrival. A negative value was published after the arrival.
+	column prediction_lead_minutes
+		dataType: double
+		summarizeBy: none
+		sourceColumn: prediction_lead_minutes
+
+	/// Start of the weather hour, UTC.
+	column weather_hour_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: weather_hour_utc
+
+	/// Temperature at the start of the hour, in degrees Celsius.
+	column temperature_c
+		dataType: double
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+	/// Relative humidity at the start of the hour, in percent.
+	column relative_humidity_pct
+		dataType: double
+		summarizeBy: none
+		sourceColumn: relative_humidity_pct
+
+	/// Wind speed at the start of the hour, in km/h.
+	column wind_speed_kmh
+		dataType: double
+		summarizeBy: none
+		sourceColumn: wind_speed_kmh
+
+	/// Rain that fell in this hour, in mm. Open-Meteo labels the same rain one hour later.
+	column rain_mm
+		dataType: double
+		summarizeBy: none
+		sourceColumn: rain_mm
+
+	/// NONE is 0 mm in the hour, LIGHT is less than 1 mm, MODERATE_PLUS is 1 mm or more.
+	column rain_band
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rain_band
+		sortByColumn: rain_band_sort
+
+	/// Sorts rain_band.
+	column rain_band_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: rain_band_sort
+
+	/// AM_PEAK is 07:00 to 09:30, PM_PEAK is 16:30 to 19:00, OFF_PEAK is the rest. For trains only: weather and hazards are hourly.
+	column commute_band
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: commute_band
+		sortByColumn: commute_band_sort
+
+	/// Sorts commute_band.
+	column commute_band_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: commute_band_sort
+
+	/// Not a weekend and not an NSW public holiday.
+	column is_working_day
+		dataType: boolean
+		isHidden
+		summarizeBy: none
+		sourceColumn: is_working_day
+
+	partition vw_rain_vs_train_delay_impact = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\vw_rain_vs_train_delay_impact"))
+				in
+					Source

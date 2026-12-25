@@ -1,0 +1,107 @@
+/// One row per Sydney calendar day, with the Australian financial year, season and NSW public holidays.
+table dim_date
+
+	/// Sydney calendar day as YYYYMMDD.
+	column date_key
+		dataType: int64
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: date_key
+
+	/// Sydney calendar day.
+	column calendar_date
+		dataType: dateTime
+		formatString: d mmm yyyy
+		summarizeBy: none
+		sourceColumn: calendar_date
+
+	/// Calendar year.
+	column calendar_year
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: calendar_year
+
+	/// Month, 1 to 12. Sorts month_name.
+	column month_number
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: month_number
+
+	/// Name of the month.
+	column month_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: month_name
+		sortByColumn: month_number
+
+	/// Day of the week, Monday is 1. Sorts day_name.
+	column day_of_week_number
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: day_of_week_number
+
+	/// Name of the day.
+	column day_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: day_name
+		sortByColumn: day_of_week_number
+
+	/// Australian financial year, July to June, named after the year it ends. FY2027 starts in July 2026.
+	column financial_year
+		dataType: string
+		summarizeBy: none
+		sourceColumn: financial_year
+
+	/// Quarter of the financial year. July to September is 1.
+	column financial_quarter
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: financial_quarter
+
+	/// Southern Hemisphere season.
+	column season
+		dataType: string
+		summarizeBy: none
+		sourceColumn: season
+		sortByColumn: season_sort
+
+	/// Sorts season.
+	column season_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: season_sort
+
+	/// Saturday or Sunday.
+	column is_weekend
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	/// Public holiday for all of NSW.
+	column is_nsw_public_holiday
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_nsw_public_holiday
+
+	/// Name of the public holiday, blank on other days.
+	column public_holiday_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: public_holiday_name
+
+	/// Not a weekend and not an NSW public holiday.
+	column is_working_day
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_working_day
+
+	partition dim_date = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\dim_date"))
+				in
+					Source

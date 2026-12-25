@@ -1,0 +1,108 @@
+/// One row per platform and version. A new version starts when the name, line, corridor or position changes.
+table dim_station_scd2
+
+	/// Name of the station without the platform, for a table with one row per station_id. Blank without stop records and in a total.
+	measure Station =
+			VAR PlatformName = MIN(dim_station_scd2[stop_name])
+			RETURN
+				IF(
+					HASONEVALUE(dim_station_scd2[station_id]) && NOT ISBLANK([Stop Records]),
+					LEFT(PlatformName, SEARCH(" Station", PlatformName, 1, LEN(PlatformName) + 1) - 1)
+				)
+		displayFolder: Punctuality
+
+	/// Key of one version of a platform.
+	column station_sk
+		dataType: string
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: station_sk
+
+	/// GTFS id of the platform.
+	column stop_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: stop_id
+
+	/// Name of the platform.
+	column stop_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: stop_name
+
+	/// GTFS id of the station that the platform belongs to.
+	column station_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: station_id
+
+	/// First line at the platform. It is not the line of a train: use line_code for that.
+	column route_line
+		dataType: string
+		summarizeBy: none
+		sourceColumn: route_line
+
+	/// Code of the corridor. Use corridor_name in reports.
+	column corridor_code
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: corridor_code
+
+	/// Latitude of the platform.
+	column lat
+		dataType: double
+		summarizeBy: none
+		sourceColumn: lat
+
+	/// Longitude of the platform.
+	column lon
+		dataType: double
+		summarizeBy: none
+		sourceColumn: lon
+
+	/// A suburban line, T1 to T9, stops at the platform.
+	column is_sydney_trains_tline
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_sydney_trains_tline
+
+	/// Distance to the nearest corridor centre, in km.
+	column distance_to_corridor_km
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: distance_to_corridor_km
+
+	/// Start of this version, UTC.
+	column valid_from_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: valid_from_utc
+
+	/// End of this version, UTC. Blank for the current version.
+	column valid_to_utc
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn
+		summarizeBy: none
+		sourceColumn: valid_to_utc
+
+	/// This is the current version.
+	column is_current
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_current
+
+	partition dim_station_scd2 = m
+		mode: import
+		source =
+				let
+					Source = DeltaLake.Table(Folder.Contents(LakehousePath & "\dim_station_scd2"))
+				in
+					Source
