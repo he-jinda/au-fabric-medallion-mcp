@@ -160,7 +160,7 @@ au-fabric-medallion-mcp/
   - End-of-phase check: with nine weeks of copied captures (4.4 million train rows), Silver took 80–86 s with up to 6.4 GB of memory, and Gold 59 s with 2.7 GB, on a 20-thread workstation. The Fabric default of 2 vCores and 16 GB is not tested yet.
   - Until about 30 days are captured, treat rain-versus-delay results as a pipeline check, not a finding.
 - **Phase 3 (Read-Only MCP, CI/CD & Fabric Validation)**:
-  - Done: read-only `FastMCP` + DuckDB server (`check_row_counts`, `inspect_quarantine`, `validate_schema_drift`, `summarize_rain_vs_delays`).
+  - Done: read-only `FastMCP` + DuckDB server (`check_row_counts`, `check_capture_gaps`, `inspect_quarantine`, `validate_schema_drift`, `summarize_rain_vs_delays`, `summarize_delays`).
   - Start the 60-day Fabric trial only when the notebook and the report are ready to run, because the capacity and its items stop working when the trial ends. Check account eligibility first, and keep all evidence (definitions, screenshots, run times) in Git.
   - Add a maintenance step (`optimize.compact()`, `vacuum()` with an explicit retention): each full rebuild rewrites the tables, so storage grows with every run.
   - `ci_tests.yml` already runs `pytest`, `ruff` and, through the tests, `dbt build`; validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.

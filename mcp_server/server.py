@@ -29,6 +29,7 @@ from src.quality.contracts import CORRIDORS  # noqa: E402
 
 Source = Literal[tuple(checks.RULES)]
 Check = Literal[tuple(checks.FIELDS_READ)]
+DelayGroup = Literal[tuple(checks.DELAY_GROUPS)]
 CorridorCode = Literal[tuple(corridor.code for corridor in CORRIDORS)]
 
 # Information for the client, not a protection.
@@ -45,7 +46,9 @@ def create_server(lakehouse_root: Path) -> FastMCP:
         instructions=(
             "Read-only checks of a lakehouse with Sydney weather, train delays and "
             "road hazards. The figures are finished: quote them, do not calculate new "
-            "ones, and repeat the warnings."
+            "ones, and repeat the warnings. State the definition behind a figure, such "
+            "as what counts as late. If a question can mean different things, ask the "
+            "user instead of guessing, and say so if no tool can answer it."
         ),
         mask_error_details=True,
     )
@@ -62,8 +65,19 @@ def create_server(lakehouse_root: Path) -> FastMCP:
 
         For each source: captures, source rows, accepted rows, rows set aside in
         quarantine, unexplained rows and the time of the latest successful capture.
+        Captures that never happened are not found here: see check_capture_gaps.
         """
         return run(checks.row_counts)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def check_capture_gaps() -> dict[str, Any]:
+        """Find data that was never captured, and show how old the tables are.
+
+        For trains and hazards: captures per day against the target, the days with the
+        fewest captures and the longest gap of each day. For weather: missing hours.
+        Use it together with check_row_counts when asked if any data is lost or missing.
+        """
+        return run(checks.capture_gaps)
 
     @mcp.tool(annotations=READ_ONLY)
     def inspect_quarantine(
@@ -98,6 +112,18 @@ def create_server(lakehouse_root: Path) -> FastMCP:
         Shows the sample size of each group and a warning while there is little data.
         """
         return run(checks.rain_vs_delays, corridor)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def summarize_delays(
+        group_by: Annotated[
+            DelayGroup, Field(description="What to compare with each other.")
+        ],
+    ) -> dict[str, Any]:
+        """Show which lines, times of day or stations have the most late trains.
+
+        Shows the sample size of each group and a warning while there is little data.
+        """
+        return run(checks.delays, group_by)
 
     return mcp
 
