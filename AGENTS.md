@@ -33,8 +33,10 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Silver & A/B benchmark**: Silver, quarantine and audit Delta tables (`src/transform/`, `transform/`); results in `docs/BENCHMARK.md`.
   - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_corridor`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
   - [x] **End-of-phase check of Phase 2** (`skills/phase-review/SKILL.md`): Silver and Gold recalculated on real data without differences; three slow joins fixed.
+  - [x] **Local Power BI project** (`fabric/`): TMDL semantic model and a six-page PBIR report, checked by `tests/test_power_bi_model.py`.
+  - [x] **Read-only `FastMCP` server** (`mcp_server/`): four fixed checks, tested in `tests/test_mcp_server.py`.
 - **Next Up (Phase 3 – 4)**:
-  - [ ] Local Power BI PBIP/TMDL draft, then Fabric validation, and a strictly read-only `FastMCP` QA server.
+  - [ ] Microsoft Fabric validation, then the data dictionary and portfolio polish.
 
 ---
 
@@ -61,6 +63,7 @@ python -m venv .venv
 source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt                           # Lean ingestion only
 pip install -r requirements-dev.txt -c constraints-dev.txt  # Phase 2-4 transforms, Delta & lint
+pip install -r requirements-mcp.txt -c constraints-dev.txt  # Read-only MCP server
 
 # Phase 1 ingestion & cadence checks
 python -m src.ingestion.open_meteo_extractor --mode incremental --past-days 2
@@ -73,7 +76,7 @@ python -m src.ingestion.cadence --bronze-root data/bronze --table-name raw_tfnsw
 python -m src.transform.silver_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 python -m src.transform.gold_delta_writer --bronze-root data/bronze --lakehouse-root data/lakehouse
 
-# Test suite & read-only MCP QA server (Phase 3+)
-pytest -n auto --dist worksteal   # needs requirements-dev.txt; plain `pytest` also works
+# Test suite & read-only MCP server
+pytest -n auto --dist worksteal   # needs requirements-dev.txt and requirements-mcp.txt; plain `pytest` also works
 python mcp_server/server.py
 ```
