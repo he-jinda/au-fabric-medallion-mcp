@@ -54,7 +54,7 @@ au-fabric-medallion-mcp/
 │   ├── assets/                       # Mermaid diagrams, Power BI screenshots, Quarantine proof
 │   ├── PLAN.md                       # This frozen v1 blueprint
 │   ├── DEVLOG.md                     # English STAR-method engineering log (gitignored)
-│   ├── DATA_DICTIONARY.md            # Gold schema, grain, relationships & DAX formulas
+│   ├── DATA_DICTIONARY.md            # Tables, columns, relationships, DAX formulas & known limits
 │   ├── BENCHMARK.md                  # Gemini vs. Claude A/B scorecard
 │   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base (gitignored)
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
@@ -166,8 +166,8 @@ au-fabric-medallion-mcp/
   - `ci_tests.yml` already runs `pytest`, `ruff` and, through the tests, `dbt build`; validate thin Fabric Pure Python Notebook + OneLake Delta Tables on Microsoft Fabric.
 - **Phase 4 (Power BI PBIP/TMDL, Data Dictionary & Portfolio Polish)**:
   - Draft the model and report locally in Power BI Desktop first. Candidate tool for the semantic model: Microsoft's local Power BI Modeling MCP server (generally available), used only on the PBIP files in Git; it cannot edit report pages, which are PBIR files.
-  - Compare the three rain bands and give no single rainy-versus-dry figure: moving the limit from 0.1 to 1.0 mm reversed the result in the first days of data. Decide about wind after 30 days of captures; one corridor-hour had 30 km/h or more by 2026-12-25.
+  - Compare the three rain bands and give no single rainy-versus-dry figure: moving the limit from 0.1 to 1.0 mm reversed the result in the first days of data. Decide about wind after 30 days of captures; 14 of 510 corridor-hours had 30 km/h or more by 2026-12-25.
   - Show the number of rainy hours next to every rain figure: trains in the same hour share the same weather, so thousands of rows can stand for a few hours.
   - Done locally: Power BI PBIP/TMDL semantic model + explicit DAX measures (delay and on-time share by rain band and by line) + interactive report under `fabric/workspace/`.
-  - Known limits for the data dictionary: a train that the feed still shows after midnight counts on two service dates (332 of 213,388 rows by 2026-12-25, with the same arrival time); 873 of 192,277 rows in the on-time rate have a delay published more than an hour after arrival; nine long-term roadworks make up 73% of the hazard hours.
-  - Complete `docs/DATA_DICTIONARY.md`, capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.
+  - Done: `docs/DATA_DICTIONARY.md` with every table, column, measure and known limit.
+  - Capture visual evidence (Power BI screenshots, `dbt` Lineage DAG, Quarantine proof) into `docs/assets/`, finalise executive `README.md`, and extract reusable modules into `templates/`.
