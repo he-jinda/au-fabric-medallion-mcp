@@ -16,12 +16,15 @@ SELECT
     trains.latest_observed_delay_seconds,
     trains.is_delayed_gt_5min,
     trains.prediction_lead_minutes,
+    weather.event_ts_utc AS weather_hour_utc,
     weather.temperature_c,
     weather.relative_humidity_pct,
     weather.wind_speed_kmh,
     weather.rain_mm,
     weather.rain_band,
+    weather.rain_band_sort,
     times.commute_band,
+    times.commute_band_sort,
     dates.is_working_day
 FROM {{ ref("fact_train_delays") }} AS trains
 INNER JOIN {{ ref("dim_station_scd2") }} AS stations USING (station_sk)

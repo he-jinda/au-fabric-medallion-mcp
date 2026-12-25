@@ -34,6 +34,14 @@ CENTRES = {
     "SYD_CAMPBELLTOWN": (-34.0650, 150.8142),
 }
 OUTSIDE = "OUTSIDE_SYD_CORRIDORS"
+CORRIDOR_NAMES = {
+    "SYD_CBD": "Sydney CBD",
+    "SYD_PARRAMATTA": "Parramatta",
+    "SYD_HORNSBY": "Hornsby",
+    "SYD_CAMPBELLTOWN": "Campbelltown",
+    OUTSIDE: "Outside the corridors",
+}
+RAIN_ORDER = {"NONE": 1, "LIGHT": 2, "MODERATE_PLUS": 3}
 NOT_PASSENGER = ("Non Revenue", "Out Of Service")
 SUBURBAN = re.compile(r"T[1-9]")
 HOUR = timedelta(hours=1)
@@ -41,6 +49,7 @@ TRAIN_KEY = ["trip_id", "service_date", "stop_id"]
 KEYS = {
     "dim_date": ["date_key"],
     "dim_time_hour": ["time_key"],
+    "dim_corridor": ["corridor_code"],
     "dim_station_scd2": ["station_sk"],
     "fact_weather_hourly": ["corridor_code", "event_ts_utc"],
     "fact_train_delays": TRAIN_KEY,
@@ -84,6 +93,7 @@ def calculate(bronze_root: Path, lakehouse_root: Path) -> dict[str, pd.DataFrame
     return {
         "dim_date": dates,
         "dim_time_hour": times,
+        "dim_corridor": _corridors(),
         "dim_station_scd2": stations,
         "fact_weather_hourly": weather,
         "fact_train_delays": trains,
@@ -116,6 +126,7 @@ def _dates() -> pd.DataFrame:
                 "financial_year": f"FY{day.year + (day.month > 6)}",
                 "financial_quarter": (day.month - 7) % 12 // 3 + 1,
                 "season": seasons[day.month % 12 // 3],
+                "season_sort": 1 + seasons.index(seasons[day.month % 12 // 3]),
                 "is_weekend": weekend,
                 "is_nsw_public_holiday": holiday is not None,
                 "public_holiday_name": holiday,
@@ -142,9 +153,20 @@ def _times() -> pd.DataFrame:
                 "hour_label": f"{minutes // 60:02d}:00",
                 "half_hour_label": f"{minutes // 60:02d}:{minutes % 60:02d}",
                 "commute_band": band,
+                "commute_band_sort": {"AM_PEAK": 1, "PM_PEAK": 2}.get(band, 3),
             }
         )
     return pd.DataFrame(rows)
+
+
+def _corridors() -> pd.DataFrame:
+    rows = enumerate(CORRIDOR_NAMES.items(), start=1)
+    return pd.DataFrame(
+        [
+            {"corridor_code": code, "corridor_name": name, "corridor_sort": position}
+            for position, (code, name) in rows
+        ]
+    )
 
 
 def _nearest(latitude: float, longitude: float) -> tuple[float, str]:
@@ -281,6 +303,7 @@ def _weather(silver: pd.DataFrame) -> pd.DataFrame:
         else ("NONE" if rain == 0 else "LIGHT" if rain < 1 else "MODERATE_PLUS")
         for rain in frame["rain_mm"]
     ]
+    frame["rain_band_sort"] = frame["rain_band"].map(RAIN_ORDER).astype("Int64")
     _add_date_and_time(frame)
     return frame
 
@@ -460,7 +483,8 @@ def _view(
     """Weather is found by time range: event >= start and event < start + 1 hour."""
     usable = weather[~weather["is_forecast"] & weather["rain_mm"].notna()]
     values = ["temperature_c", "relative_humidity_pct", "wind_speed_kmh"]
-    usable = usable[["corridor_code", "event_ts_utc", *values, "rain_mm", "rain_band"]]
+    values += ["rain_mm", "rain_band", "rain_band_sort"]
+    usable = usable[["corridor_code", "event_ts_utc", *values]]
     usable = usable.rename(columns={"event_ts_utc": "start"}).sort_values("start")
     frame = trains[trains["is_in_on_time_rate"]].merge(
         stations[["station_sk", "station_id", "stop_name", "corridor_code"]],
@@ -475,9 +499,12 @@ def _view(
     )
     frame = frame[frame["event_ts_utc"] < frame["start"] + HOUR]
     frame = frame.merge(dates[["date_key", "is_working_day"]], on="date_key")
-    frame = frame.merge(times[["time_key", "commute_band"]], on="time_key")
+    bands = times[["time_key", "commute_band", "commute_band_sort"]]
+    frame = frame.merge(bands, on="time_key").rename(
+        columns={"start": "weather_hour_utc"}
+    )
     unused = [
-        *("start", "event_ts_utc", "route_id", "latest_snapshot_ts_utc"),
+        *("event_ts_utc", "route_id", "latest_snapshot_ts_utc"),
         *("delay_snapshot_ts_utc", "arrival_time_utc", "is_stop_skipped"),
         *("is_cancelled", "is_in_on_time_rate", "snapshot_count"),
     ]

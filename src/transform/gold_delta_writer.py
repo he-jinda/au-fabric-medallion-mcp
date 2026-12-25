@@ -161,6 +161,7 @@ def build_gold(bronze_root: Path, lakehouse_root: Path) -> dict[str, int]:
             _load_input(con, bronze_root, lakehouse_root)
             _check_input(con)
             _check_against_stored(con, lakehouse_root)
+        _check_stored_columns(lakehouse_root)
         run_dbt(
             database,
             {"build_gold": True, "gold": _dbt_settings()},
@@ -203,6 +204,27 @@ def _dbt_settings() -> dict[str, Any]:
     }
 
 
+def _check_stored_columns(lakehouse_root: Path) -> None:
+    """Refuse tables from an older contract: MERGE leaves out columns they lack.
+
+    Runs after the stored station history was compared with Bronze, which is not
+    possible once `dim_station_scd2` has been moved away.
+    """
+    changed = [
+        table.name
+        for table in g.GOLD_TABLES
+        if DeltaTable.is_deltatable(str(lakehouse_root / table.name))
+        and pa.schema(DeltaTable(lakehouse_root / table.name).schema().to_arrow())
+        != arrow_schema(table.columns)
+    ]
+    if changed:
+        raise RuntimeError(
+            f"Stored columns or types differ from gold_contracts.py: "
+            f"{', '.join(changed)}. Move these tables out of {lakehouse_root} and run "
+            "again; every run calculates Gold in full"
+        )
+
+
 # --- Input -------------------------------------------------------------------
 
 
@@ -218,6 +240,10 @@ def _load_input(
     tables["route_lines"] = _rows(ROUTE_LINE_COLUMNS, route_lines.items())
     tables["corridors"] = _rows(
         CORRIDOR_COLUMNS, [(x.code, x.latitude, x.longitude) for x in c.CORRIDORS]
+    )
+    tables["corridor_names"] = _rows(
+        g.DIM_CORRIDOR_COLUMNS,
+        [(*names, i) for i, names in enumerate(g.CORRIDOR_NAMES.items(), start=1)],
     )
     tables["nsw_public_holidays"] = _rows(
         HOLIDAY_COLUMNS, g.NSW_PUBLIC_HOLIDAYS.items()

@@ -16,6 +16,8 @@ sources:
         description: Newest line name of every route in the archived payloads.
       - name: corridors
         description: Weather corridor centres from contracts.py.
+      - name: corridor_names
+        description: Corridor names in display order from gold_contracts.py.
       - name: nsw_public_holidays
         description: Holiday list from gold_contracts.py.
 
@@ -54,6 +56,16 @@ models:
           - accepted_values:
               arguments: {values: [AM_PEAK, PM_PEAK, OFF_PEAK]}
 
+  - name: dim_corridor
+    description: Weather corridors and one row for every other place.
+    columns:
+      - name: corridor_code
+        data_tests: [unique, not_null]
+      - name: corridor_name
+        data_tests: [unique, not_null]
+      - name: corridor_sort
+        data_tests: [unique, not_null]
+
   - name: dim_station_scd2
     description: Stops with their station and weather corridor, one row per version.
     data_tests:
@@ -64,16 +76,10 @@ models:
       - name: station_sk
         data_tests: [unique, not_null]
       - name: corridor_code
-        data_tests:
+        data_tests: &to_corridor
           - not_null
-          - accepted_values:
-              arguments: &corridors
-                values:
-                  - SYD_CBD
-                  - SYD_PARRAMATTA
-                  - SYD_HORNSBY
-                  - SYD_CAMPBELLTOWN
-                  - OUTSIDE_SYD_CORRIDORS
+          - relationships:
+              arguments: {to: ref('dim_corridor'), field: corridor_code}
 
   - name: fact_weather_hourly
     description: >
@@ -85,9 +91,7 @@ models:
             columns: [corridor_code, event_ts_utc]
     columns:
       - name: corridor_code
-        data_tests:
-          - accepted_values:
-              arguments: *corridors
+        data_tests: *to_corridor
       - name: date_key
         data_tests: &to_date
           - not_null
@@ -139,9 +143,7 @@ models:
       - name: time_key
         data_tests: *to_time
       - name: corridor_code
-        data_tests:
-          - accepted_values:
-              arguments: *corridors
+        data_tests: *to_corridor
 
   - name: vw_rain_vs_train_delay_impact
     description: Trains in the on-time rate with the observed weather of their hour.

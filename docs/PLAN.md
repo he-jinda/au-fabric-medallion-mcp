@@ -7,7 +7,7 @@ Build an automated, production-style **Microsoft Fabric & Power BI** data engine
 Core engineering pillars:
 1. **Batch + Snapshot Dual Ingestion**: Open-Meteo (3-year historical backfill + daily incremental `past_days=2`) paired with TfNSW GTFS-R v2 Protobuf, Live Traffic GeoJSON (60-day continuous daytime automated capture via GitHub Actions into an isolated `data-snapshots` branch with `.gz` raw replay payloads & run manifests), and weekly Sydney Trains Static GTFS stops.
 2. **Medallion + Real-World Quarantine Governance**: Strict Bronze → Silver → Gold separation with `silver_quarantine` handling both synthetic weather anomalies (`--inject-anomalies`) and real-world dirty GTFS-R feeds.
-3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), and `dim_station_scd2`.
+3. **Conformed Star Schema & SCD Type 2**: Unified Gold layer linking Weather, Train Delays, and Traffic Hazards via `dim_date` (Australian Financial Year July–June), `dim_time_hour` (Sydney Peak/Off-Peak), `dim_corridor`, and `dim_station_scd2`.
 4. **Local-First FinOps + Reusable Toolkit**: 95% local execution/testing via `dbt-duckdb` + `deltalake` + `pytest` on Python 3.12 before Microsoft Fabric Pure Python Notebook validation (see `ADR-003`); modular extractors, SQL models, and contracts designed for cross-project reuse.
 5. **AI-Native Governance & Self-Improvement**: Read-only `FastMCP` QA server, split Skills (`core-data-qa` 80% + `project-sydney-fabric` 20%), Cross-Model Review Gate, AI-reviewable PBIP/TMDL Power BI semantic model, and objective **Gemini vs. Claude Benchmark (`docs/BENCHMARK.md`)**.
 
@@ -134,6 +134,7 @@ au-fabric-medallion-mcp/
 - **Conformed Dimensions**:
   - `dim_date`: Calendar dimension with Australian Financial Year (July–June), NSW Public Holiday flag, and Southern Hemisphere seasons.
   - `dim_time_hour`: Sydney Commute Bands (`AM_PEAK` 07:00–09:30, `PM_PEAK` 16:30–19:00, `OFF_PEAK`).
+  - `dim_corridor`: the four weather corridors and `OUTSIDE_SYD_CORRIDORS`, with a report name. One filter reaches weather and hazards directly, and trains and the analytical view through their station.
   - `dim_station_scd2`: Deterministic window-function `dbt` model over `snapshot_ts_utc` (`station_sk`, `stop_id`, `stop_name`, `station_id`, `route_line`, `corridor_code`, `lat`, `lon`, `is_sydney_trains_tline`, `distance_to_corridor_km`, `valid_from_utc`, `valid_to_utc`, `is_current`; UTC `TIMESTAMPTZ`).
 - **Fact Tables**:
   - `fact_weather_hourly` (grain: corridor × hour)
