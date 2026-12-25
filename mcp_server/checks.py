@@ -1,8 +1,9 @@
 """Checks of the stored lakehouse tables. They only read, and work without MCP.
 
 Every function returns finished figures, so that an AI assistant does not have to
-calculate. No answer holds text from the original sources: it is written by people
-outside this project and could contain instructions for the assistant.
+calculate. Text from the original sources is not shown, because it is written by people
+outside this project and could contain instructions for the assistant. The exception:
+`delays` shows short names of lines and stations from the official timetable.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +83,10 @@ MAX_EXAMPLES = 10
 # The same limits as in the Power BI report.
 SMALLEST_GROUP = 100
 ENOUGH_DAYS = 30
+FEW_DAYS = (
+    f"Fewer than {ENOUGH_DAYS} days of data: this checks the pipeline and is not a "
+    "finding."
+)
 
 # Text that can only be a number or a time.
 _NUMBER_OR_TIME = re.compile(r"[0-9 :.+TZ-]{1,40}", re.ASCII)
@@ -262,6 +268,231 @@ def row_counts(root: Path) -> dict[str, Any]:
             "captures are only counted, not listed as a problem. Not found here: "
             "single rows lost from a Silver or Gold table after the build, and a "
             "capture that is missing in the audit table without rows in quarantine."
+        ),
+    }
+
+
+# --- Capture gaps ------------------------------------------------------------
+
+# Captures wanted per day and the lowest acceptable share, as in
+# snapshot_healthcheck.yml. Weather has one capture a day, so its hours are checked.
+CAPTURES_PER_DAY = {c.RAW_TRAINS: 30, c.RAW_HAZARDS: 17}
+MIN_CAPTURE_PERCENT, MAX_CAPTURE_PERCENT = 70, 150
+MAX_AGE_HOURS = {c.RAW_TRAINS: 24, c.RAW_HAZARDS: 24, c.RAW_WEATHER: 36}
+# First and last slot of scheduled_ingest.yml (UTC): 06:37 to 23:07 in summer time,
+# one hour earlier in winter time. A capture day starts with the first slot, so a slot
+# that GitHub delivers after midnight still counts for its own day.
+FIRST_SLOT, LAST_SLOT = "19:37", "12:07"
+WORST_DAYS, LATEST_DAYS = 5, 7
+
+# An EMPTY capture is a completed one, as in cadence.py: there was nothing to report.
+_CAPTURED_SQL = f"""
+SELECT
+    source_table AS source,
+    bool_and(ingestion_status = 'FAILED') AS is_failed,
+    try_strptime(
+        regexp_extract(_batch_id, '_([0-9]{{8}}T[0-9]{{6}}Z)_', 1), '%Y%m%dT%H%M%SZ'
+    ) AS at_utc,
+    (at_utc - INTERVAL '{FIRST_SLOT}')::DATE + 1 AS sydney_day
+FROM audit
+GROUP BY source_table, _batch_id
+"""
+# The days start with the first capture of trains or hazards, because weather can be
+# older. They end with the last capture of any source, so that a source that stopped
+# has days with 0 captures. A day is complete if a capture came after its last slot.
+_CAPTURE_DAYS_SQL = f"""
+WITH period AS (
+    SELECT
+        min(at_utc) FILTER (list_contains($3, source)) AS first_utc,
+        max(at_utc) FILTER (list_contains($4, source)) AS last_utc
+    FROM captured
+),
+calendar AS (
+    SELECT
+        day::DATE AS sydney_day,
+        day - INTERVAL 1 DAY + INTERVAL '{FIRST_SLOT}' AS opens,
+        day + INTERVAL '{LAST_SLOT}' AS closes,
+        last_utc >= closes AS is_complete
+    FROM period, unnest(generate_series(
+        first_utc::DATE::TIMESTAMP, last_utc::DATE + INTERVAL 1 DAY, INTERVAL 1 DAY
+    )) AS t (day)
+    WHERE first_utc <= opens AND last_utc >= opens
+),
+completed AS (
+    SELECT * FROM captured WHERE source = $1 AND NOT is_failed
+),
+-- Gaps are inside the scheduled time: captures at night were started by hand or late.
+points AS (
+    SELECT sydney_day, at_utc AS point
+    FROM completed JOIN calendar USING (sydney_day)
+    WHERE at_utc < closes
+    UNION ALL
+    SELECT sydney_day, unnest([opens, closes]) FROM calendar
+),
+gaps AS (
+    SELECT
+        sydney_day,
+        lag(point) OVER (PARTITION BY sydney_day ORDER BY point) AS gap_from,
+        point AS gap_to
+    FROM points
+),
+longest AS (
+    SELECT sydney_day, gap_from, gap_to
+    FROM gaps
+    WHERE gap_from IS NOT NULL
+    QUALIFY row_number() OVER (
+        PARTITION BY sydney_day ORDER BY gap_to - gap_from DESC, gap_from
+    ) = 1
+),
+counts AS (
+    SELECT sydney_day, count(*) AS n FROM completed GROUP BY sydney_day
+)
+SELECT
+    is_complete,
+    strftime(sydney_day, '%Y-%m-%d') AS sydney_day,
+    coalesce(n, 0) AS captures,
+    round(100.0 * captures / $2, 1)::DOUBLE AS percent_of_target,
+    round(epoch(gap_to - gap_from) / 60)::BIGINT AS longest_gap_minutes,
+    strftime(gap_from AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney', '%H:%M')
+        AS gap_from,
+    strftime(gap_to AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney', '%H:%M')
+        AS gap_to
+FROM calendar
+JOIN longest USING (sydney_day)
+LEFT JOIN counts USING (sydney_day)
+ORDER BY sydney_day
+"""
+_WEATHER_HOURS_SQL = """
+WITH corridors AS (
+    SELECT unnest($1) AS corridor_code
+),
+hours AS (
+    SELECT DISTINCT corridor_code, event_ts_utc FROM weather
+    SEMI JOIN corridors USING (corridor_code)
+),
+period AS (
+    SELECT
+        coalesce(date_diff('hour', min(event_ts_utc), max(event_ts_utc)) + 1, 0) AS n
+    FROM hours
+)
+SELECT
+    n AS hours_per_corridor,
+    n * (SELECT count(*) FROM corridors) - (SELECT count(*) FROM hours)
+        AS missing_hours
+FROM period
+"""
+
+
+def _day_summary(source: str, found: list[dict[str, Any]]) -> dict[str, Any]:
+    target = CAPTURES_PER_DAY[source]
+    days = [row | {} for row in found if row["is_complete"]]
+    for day in days:
+        del day["is_complete"]
+    unfinished = [row for row in found if not row["is_complete"]]
+    captures, wanted = sum(day["captures"] for day in days), target * len(days)
+    share = [100 * day["captures"] / target for day in days]
+    return {
+        "wanted_per_day": target,
+        "complete_days": len(days),
+        "captures_on_complete_days": captures,
+        "wanted_on_complete_days": wanted,
+        "percent_of_target": round(100 * captures / wanted, 1) if wanted else None,
+        "days_below_limit": sum(x < MIN_CAPTURE_PERCENT for x in share),
+        "days_above_limit": sum(x > MAX_CAPTURE_PERCENT for x in share),
+        "worst_days": sorted(
+            days, key=lambda day: (day["captures"], -day["longest_gap_minutes"])
+        )[:WORST_DAYS],
+        "latest_days": days[-LATEST_DAYS:],
+        "day_not_complete": {
+            name: unfinished[-1][name] for name in ("sydney_day", "captures")
+        }
+        if unfinished
+        else None,
+    }
+
+
+def capture_gaps(root: Path, now: datetime | None = None) -> dict[str, Any]:
+    """Captures per day against the target, the longest gaps, and missing weather."""
+    audit = _read(
+        root, c.AUDIT_PIPELINE_RUNS, ["source_table", "_batch_id", "ingestion_status"]
+    )
+    weather = _read(root, g.FACT_WEATHER, ["corridor_code", "event_ts_utc"])
+    with _connect(audit=audit, weather=weather) as con:
+        captured = con.execute(_CAPTURED_SQL).to_arrow_table()
+        con.register("captured", captured)
+        latest = dict(
+            con.execute(
+                "SELECT source, max(at_utc) FROM captured WHERE NOT is_failed "
+                "GROUP BY source"
+            ).fetchall()
+        )
+        days = {
+            source: _rows(
+                con,
+                _CAPTURE_DAYS_SQL,
+                [source, target, list(CAPTURES_PER_DAY), list(MAX_AGE_HOURS)],
+            )
+            for source, target in CAPTURES_PER_DAY.items()
+        }
+        [hours] = _rows(con, _WEATHER_HOURS_SQL, [[x.code for x in c.CORRIDORS]])
+    without_time = captured["at_utc"].null_count
+
+    now = now or datetime.now(UTC)
+    problems, ages = [], {}
+    for source, limit in MAX_AGE_HOURS.items():
+        last, age = latest.get(source), None
+        if last is None:
+            problems.append(f"{source}: no completed capture.")
+        else:
+            age = round((now - last.replace(tzinfo=UTC)).total_seconds() / 3600, 1)
+            if age > limit:
+                problems.append(
+                    f"{source}: the latest capture in these tables is {age:g} hours "
+                    "old. Either the tables are an old copy, or the capture stopped."
+                )
+        ages[source] = {
+            "latest_completed_capture_utc": last and f"{last:%Y-%m-%dT%H:%M:%SZ}",
+            "hours_since_latest_capture": age,
+        }
+    sources = []
+    for source, found in days.items():
+        summary = _day_summary(source, found)
+        sources.append({"source": source, **ages[source], **summary})
+        if not summary["complete_days"]:
+            problems.append(f"{source}: there is no complete day to check yet.")
+        for count, limit in (
+            (summary["days_below_limit"], f"less than {MIN_CAPTURE_PERCENT}%"),
+            (summary["days_above_limit"], f"more than {MAX_CAPTURE_PERCENT}%"),
+        ):
+            if count:
+                problems.append(
+                    f"{source}: {count} of {summary['complete_days']} complete days "
+                    f"have {limit} of the wanted captures."
+                )
+    if not hours["hours_per_corridor"]:
+        problems.append("There are no weather hours.")
+    elif hours["missing_hours"]:
+        problems.append(f"{hours['missing_hours']} weather hours are missing.")
+    if without_time:
+        problems.append(
+            f"{without_time} captures have no readable time and are left out."
+        )
+    return {
+        "result": "PROBLEMS" if problems else "OK",
+        "problems": problems,
+        "sources": sources,
+        "weather": {"source": c.RAW_WEATHER, **ages[c.RAW_WEATHER], **hours},
+        "note": (
+            "Changes between two captures were not recorded and cannot be recovered. "
+            "Rows lost after a capture are a different question: use check_row_counts. "
+            "Known cause of few captures: GitHub starts only part of the scheduled "
+            "runs. A day runs from the first scheduled slot (06:37 Sydney summer time, "
+            "05:37 winter time) to the last one (23:07 or 22:07). Gaps are inside this "
+            "time, and gap_from and gap_to are Sydney times. day_not_complete is the "
+            "day of the latest capture, if its last slot has not been seen: it is not "
+            "in the other figures and can also be the start of an outage. "
+            "missing_hours adds up the four corridors. The weekly station list is not "
+            "checked."
         ),
     }
 
@@ -488,10 +719,7 @@ def rain_vs_delays(root: Path, corridor: str | None = None) -> dict[str, Any]:
         )
     warnings = []
     if period["days"] < ENOUGH_DAYS:
-        warnings.append(
-            f"Fewer than {ENOUGH_DAYS} days of data: this checks the pipeline and is "
-            "not a finding."
-        )
+        warnings.append(FEW_DAYS)
     if missing := period["stop_records"] - sum(x["stop_records"] for x in bands):
         warnings.append(f"{missing} stop records have an unknown rain band.")
     if outside["n"]:
@@ -513,5 +741,161 @@ def rain_vs_delays(root: Path, corridor: str | None = None) -> dict[str, Any]:
             "days, not by stop_records. late_percent is empty below "
             f"{SMALLEST_GROUP} stop records. The figures show a correlation, not a "
             "cause: time of day and line are not taken into account."
+        ),
+    }
+
+
+# --- Delays by line, time of day and station ---------------------------------
+
+DELAY_GROUPS = {
+    "line": "line_code",
+    "time_of_day": "commute_band",
+    "station": "station_name",
+}
+WORST_STATIONS = 10
+# Names come from the source, so only what looks like a name or a code is shown.
+_GROUP_NAME = {
+    "line": re.compile(r"[A-Z][A-Z0-9]{1,2}", re.ASCII),
+    "time_of_day": re.compile(
+        "|".join([x.name for x in g.COMMUTE_BANDS] + [g.OFF_PEAK])
+    ),
+    "station": re.compile(r"[A-Z][A-Za-z0-9'. ()-]{1,29}", re.ASCII),
+}
+_DELAYS_SQL = f"""
+WITH stops AS (
+    SELECT
+        t.*,
+        b.commute_band,
+        s.station_id,
+        s.corridor_code <> '{c.OUTSIDE_CORRIDOR_CODE}' AS in_sydney_corridor,
+        split_part(s.stop_name, ' Station', 1) AS station_name
+    FROM trains t
+    LEFT JOIN bands b USING (time_key)
+    LEFT JOIN stations s USING (station_sk)
+    WHERE t.is_in_on_time_rate
+)
+SELECT
+    grouping({{key}}) = 1 AS is_total,
+    {{key}} IS NULL AS is_unmatched,
+    min({{name}}) AS name,
+    count(*) AS stop_records,
+    count(*) FILTER (is_delayed_gt_5min) AS late_stop_records,
+    CASE WHEN stop_records >= {SMALLEST_GROUP}
+        THEN round(100.0 * late_stop_records / stop_records, 2)::DOUBLE
+    END AS late_percent,
+    -- Trips changed for trackwork are late much more often, so show regular ones too.
+    count(*) FILTER (trip_schedule_relationship = 'SCHEDULED') AS regular_stop_records,
+    CASE WHEN regular_stop_records >= {SMALLEST_GROUP}
+        THEN round(100.0 * count(*) FILTER (
+            trip_schedule_relationship = 'SCHEDULED' AND is_delayed_gt_5min
+        ) / regular_stop_records, 2)::DOUBLE
+    END AS regular_trips_late_percent,
+    bool_or(in_sydney_corridor) AS in_sydney_corridor,
+    count(DISTINCT (trip_id, service_date)) AS trips,
+    count(DISTINCT date_key) AS days,
+    count(*) FILTER (is_delayed_gt_5min IS NULL) AS without_delay,
+    count(*) FILTER ({{key}} IS NULL) AS without_group,
+    strftime(strptime(min(date_key)::VARCHAR, '%Y%m%d'), '%Y-%m-%d') AS first_day,
+    strftime(strptime(max(date_key)::VARCHAR, '%Y%m%d'), '%Y-%m-%d') AS last_day
+FROM stops
+GROUP BY GROUPING SETS (({{key}}), ())
+ORDER BY late_percent DESC NULLS LAST, stop_records DESC, name
+"""
+
+
+def _time_of_day(first_key: int, last_key: int) -> str:
+    """Two half hours of the day as clock times, the second one included."""
+    start, end = first_key * 30, (last_key + 1) * 30
+    return f"{start // 60:02d}:{start % 60:02d} to {end // 60:02d}:{end % 60:02d}"
+
+
+_BAND_MEANING = {
+    band.name: f"{_time_of_day(band.first_time_key, band.last_time_key)}, every day"
+    for band in g.COMMUTE_BANDS
+} | {g.OFF_PEAK: "all other times"}
+
+
+_DELAY_FIGURES = (
+    *("stop_records", "late_stop_records", "late_percent"),
+    *("regular_trips_late_percent", "trips", "days"),
+)
+
+
+def delays(root: Path, group_by: str) -> dict[str, Any]:
+    """Share of late train stops for each line, time of day or station."""
+    if group_by not in DELAY_GROUPS:
+        raise CheckError("Unknown group.")
+    trains = _read(
+        root,
+        g.FACT_TRAINS,
+        [
+            *("trip_id", "service_date", "station_sk", "date_key", "time_key"),
+            *("line_code", "is_delayed_gt_5min", "is_in_on_time_rate"),
+            "trip_schedule_relationship",
+        ],
+    )
+    bands = _read(root, g.DIM_TIME_HOUR, ["time_key", "commute_band"])
+    stations = _read(
+        root, g.DIM_STATION, ["station_sk", "station_id", "stop_name", "corridor_code"]
+    )
+    # Two stations can share a name, so stations are grouped by their id.
+    key = "station_id" if group_by == "station" else DELAY_GROUPS[group_by]
+    with _connect(trains=trains, bands=bands, stations=stations) as con:
+        found = _rows(con, _DELAYS_SQL.format(key=key, name=DELAY_GROUPS[group_by]))
+    [total] = [row for row in found if row["is_total"]]
+    groups = []
+    for row in found:
+        if row["is_total"] or row["is_unmatched"]:
+            continue
+        name = row["name"] or ""
+        known = _GROUP_NAME[group_by].fullmatch(name)
+        shown = {"name": name if known else "(unusual name, not shown)"}
+        if group_by == "time_of_day" and name in _BAND_MEANING:
+            shown["meaning"] = _BAND_MEANING[name]
+        if group_by == "station":
+            shown["in_sydney_corridor"] = row["in_sydney_corridor"]
+        groups.append(shown | {x: row[x] for x in _DELAY_FIGURES})
+
+    small = sum(row["late_percent"] is None for row in groups)
+    listed = {"groups": groups}
+    if group_by == "station":
+        large = [x for x in groups if x["late_percent"] is not None]
+        in_sydney = [x for x in large if x["in_sydney_corridor"]]
+        listed = {
+            "groups": large[:WORST_STATIONS],
+            "groups_in_sydney_corridors": in_sydney[:WORST_STATIONS],
+        }
+    warnings = []
+    if total["days"] < ENOUGH_DAYS:
+        warnings.append(FEW_DAYS)
+    if total["without_delay"]:
+        warnings.append(
+            f"{total['without_delay']} stop records have no delay and count as not "
+            "late."
+        )
+    if total["without_group"]:
+        warnings.append(f"{total['without_group']} stop records have no {group_by}.")
+    return {
+        "group_by": group_by,
+        "area": "all stations of the feed, also far outside Sydney",
+        **{x: total[x] for x in (*_DELAY_FIGURES, "first_day", "last_day")},
+        "groups_found": len(groups),
+        "groups_too_small": small,
+        **listed,
+        "warnings": warnings,
+        "note": (
+            "Only stops that count in the on-time rate of the report. Late means more "
+            f"than {g.LATE_AFTER_SECONDS // 60} minutes, by the latest published "
+            "delay; this is not the official TfNSW figure. Groups are sorted by "
+            f"late_percent, which is empty below {SMALLEST_GROUP} stop records. One "
+            "late train is late at many stops, so judge a figure by trips and days, "
+            "not by stop_records. late_percent mixes regular trips with trips that "
+            "were added or changed, mostly for trackwork; regular_trips_late_percent "
+            "has only the regular ones. T1 to T9 are Sydney suburban lines, the other "
+            "codes are intercity and regional lines of NSW. Stations are from the "
+            "whole network: in_sydney_corridor is true for stations in the four "
+            "weather corridors. The platforms of a station are one group, and for "
+            f"stations only the {WORST_STATIONS} with the highest late_percent are "
+            "listed. The figures show where and when trains are late, not why."
         ),
     }

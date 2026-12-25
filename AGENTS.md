@@ -34,7 +34,7 @@ Any AI agent (Claude Code, Google Antigravity, Cursor, Codex) starting a session
   - [x] **Gold star schema**: `dim_date` (AU FY), `dim_time_hour`, `dim_corridor`, `dim_station_scd2` (window functions over `snapshot_ts_utc`), three fact tables and `vw_rain_vs_train_delay_impact`; rules in `ADR-002` §2.2–2.3 and `src/quality/gold_contracts.py`, checked by a second calculation in pandas (`tests/gold_independent_check.py`).
   - [x] **End-of-phase check of Phase 2** (`skills/phase-review/SKILL.md`): Silver and Gold recalculated on real data without differences; three slow joins fixed.
   - [x] **Local Power BI project** (`fabric/`): TMDL semantic model and a six-page PBIR report, checked by `tests/test_power_bi_model.py`.
-  - [x] **Read-only `FastMCP` server** (`mcp_server/`): four fixed checks, tested in `tests/test_mcp_server.py`.
+  - [x] **Read-only `FastMCP` server** (`mcp_server/`): six fixed checks, tested in `tests/test_mcp_server.py`.
   - [x] **Data dictionary** (`docs/DATA_DICTIONARY.md`): every table, column and measure, checked by `tests/test_data_dictionary.py`. Edit it by hand together with the contract or the model.
 - **Next Up (Phase 3 – 4)**:
   - [ ] Microsoft Fabric validation, then portfolio polish.

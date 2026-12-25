@@ -98,7 +98,7 @@ tests/               pytest suites (ingestion, contract, transform stack, Silver
 docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
 fabric/              Power BI project: semantic model (TMDL) and report (PBIR)
-mcp_server/          read-only MCP server with four checks of the lakehouse for AI assistants
+mcp_server/          read-only MCP server with six checks of the lakehouse for AI assistants
 templates/           scaffold for Phase 4
 ```
 
