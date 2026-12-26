@@ -4,6 +4,8 @@ Are Sydney trains late more often when it rains? This project collects live trai
 hazard and weather data, checks every row, and shows the result in a six-page
 Power BI report. An AI assistant can also query the tested figures.
 
+**The focus is trust: how do you know that a figure in a report, or in an AI answer, is right?**
+
 ![Power BI overview page: 96.3% of train stops on time, late stops by day and by commute band](docs/assets/overview.jpg)
 
 ## At a glance
@@ -14,7 +16,7 @@ Figures as of 26 December 2026. Data collection is still running.
 | :-- | :-- |
 | **Data** | About 543,000 train records, 6,600 road hazard records and 3 years of hourly weather |
 | **Trust** | Every one of these source rows is accounted for; about 18,800 were set aside with a reason, not deleted |
-| **Tests** | 404 automated tests, run on every pull request |
+| **Tests** | 404 automated tests, run on every pull request. On small test data, separate code also calculates the reporting tables a second time, and the results must match |
 | **Stack** | Python, SQL, dbt, DuckDB, Delta Lake, Power BI, GitHub Actions, MCP |
 | **Microsoft Fabric** | Designed for it, **not tested yet**; planned for January 2027 |
 
@@ -26,7 +28,7 @@ Figures as of 26 December 2026. Data collection is still running.
 | SQL, dbt and modelling | Star schema with three fact tables, SCD Type 2, window functions, Australian financial year |
 | Power BI | [Six-page report](fabric/README.md) and DAX measures, stored as text in Git |
 | Data quality | Data contracts, quarantine with reasons, source-to-table reconciliation, [data dictionary](docs/DATA_DICTIONARY.md) |
-| AI-enabled analytics | An AI assistant answers questions from tested figures and cannot change the data; two AI builds of the same step were compared and checked |
+| AI-enabled analytics | An AI assistant answers questions from tested figures and cannot change the data; important AI work is reviewed by a different AI model before a person approves it |
 
 ## AI-enabled, with controls
 
@@ -41,6 +43,7 @@ minutes, by the latest published delay. An hour can be in more than one group,
 because rain differs between the four areas.*
 
 - **AI cannot change the data.** It uses [six fixed, read-only tools](mcp_server/README.md) that accept no SQL.
+- **Outside text is treated as unsafe.** Free text from the data sources is not passed to the AI, because it could contain hidden instructions. Only short, filtered names (stations, lines, columns) get through.
 - **AI follows written rules.** Reusable [skills](skills/) hold the data quality rules.
 - **AI work is checked.** Two AI models built the same part, and both passed all
   154 tests for it. Code review and extra failure tests still found one
@@ -54,6 +57,7 @@ because rain differs between the four areas.*
 | :-- | :-- |
 | DuckDB and dbt instead of Spark | 60 days of raw data are estimated at under 500 MB, so a cluster adds cost without a benefit |
 | Set rows that fail a check aside instead of deleting them | Every source row can be traced, and rejected rows stay visible |
+| Keep trains without an arrival time, and mark replacement trains | 99% of the rows for regular trains have no arrival time. A simple filter on arrival time would keep mostly replacement trains, which were late far more often in this one holiday week (21.8% against 2.9%) |
 | Show the missing captures instead of hiding them | A reader can judge how far to trust a figure |
 
 The full trade-offs are in the [decision records](docs/ADR/), and the data quality rules in [skills](skills/).
