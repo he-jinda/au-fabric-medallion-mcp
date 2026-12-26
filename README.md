@@ -1,12 +1,70 @@
-# Sydney Weather & Transport Delay Lakehouse (`au-fabric-medallion-mcp`)
+# Sydney Weather & Train Delays: from live data to Power BI
 
-A local-first Microsoft Fabric / Power BI data engineering portfolio project that combines three years of hourly Sydney weather with automated snapshots of Sydney Trains real-time delays and Live Traffic hazards, built on a Medallion (Bronze → Silver → Gold) architecture with quarantine governance.
+Are Sydney trains late more often when it rains? This project collects live train, road
+hazard and weather data, checks every row, and shows the result in a six-page
+Power BI report. An AI assistant can also query the tested figures.
 
-## Business Question
+## At a glance
 
-> How do hourly rainfall, wind speed, and severe weather across Sydney corridors correlate with Sydney Trains delays and Live Traffic hazards during peak commute hours?
+Figures as of 26 December 2026. Data collection is still running.
 
-The project reports **correlation**, not causation, and states its sample sizes and sampling limits alongside every result.
+| | |
+| :-- | :-- |
+| **Data** | About 543,000 train records, 6,600 road hazard records and 3 years of hourly weather |
+| **Trust** | Every one of these source rows is accounted for; about 18,800 were set aside with a reason, not deleted |
+| **Tests** | 404 automated tests, run on every pull request |
+| **Stack** | Python, SQL, dbt, DuckDB, Delta Lake, Power BI, GitHub Actions, MCP |
+| **Microsoft Fabric** | Designed for it, **not tested yet**; planned for January 2027 |
+
+## What this project covers
+
+| Area | What is in the project |
+| :-- | :-- |
+| Automation | Scheduled data capture, retries, daily health checks, tests on every pull request |
+| SQL, dbt and modelling | Star schema with three fact tables, SCD Type 2, window functions, Australian financial year |
+| Power BI | [Six-page report](fabric/README.md) and DAX measures, stored as text in Git |
+| Data quality | Data contracts, quarantine with reasons, source-to-table reconciliation, [data dictionary](docs/DATA_DICTIONARY.md) |
+| AI-enabled analytics | An AI assistant answers questions from tested figures and cannot change the data; two AI builds of the same step were compared and checked |
+
+## AI-enabled, with controls
+
+> **Question:** Are trains late more often when it rains?
+>
+> **Answer:** Not proven. Late stops: 3.47% with no rain (93 hours), 2.00% with
+> light rain (50 hours) and 1.75% with 1 mm or more (29 hours). This is one
+> holiday week, so it is a check of the pipeline, not a finding.
+
+*Example wording; the figures come from the tool. Late means more than 5
+minutes, by the latest published delay. An hour can be in more than one group,
+because rain differs between the four areas.*
+
+- **AI cannot change the data.** It uses [six fixed, read-only tools](mcp_server/README.md) that accept no SQL.
+- **AI follows written rules.** Reusable [skills](skills/) hold the data quality rules.
+- **AI work is checked.** Two AI models built the same part, and both passed all
+  154 tests for it. Code review and extra failure tests still found one
+  data-safety problem in each: old rows that stayed after a correction, and valid
+  rows deleted when a source file was lost. The version in use has neither problem.
+  [Read the comparison](docs/BENCHMARK.md)
+
+## Key decisions
+
+| Decision | Why |
+| :-- | :-- |
+| DuckDB and dbt instead of Spark | 60 days of raw data are estimated at under 500 MB, so a cluster adds cost without a benefit |
+| Set rows that fail a check aside instead of deleting them | Every source row can be traced, and rejected rows stay visible |
+| Show the missing captures instead of hiding them | A reader can judge how far to trust a figure |
+
+The full trade-offs are in the [decision records](docs/ADR/), and the data quality rules in [skills](skills/).
+
+## Current Status
+
+| Part | Status |
+| :-- | :-- |
+| Data capture | Running until about 16 February 2027. About 66% of the planned train captures arrive, because GitHub does not start every scheduled run ([details](docs/CAPTURE_SCHEDULE.md)) |
+| Data model, quality checks, Power BI report, AI tool | Done; run on a local computer |
+| Microsoft Fabric | Planned for January 2027 |
+
+The full plan is in [`docs/PLAN.md`](docs/PLAN.md); the project rules are in [`AGENTS.md`](AGENTS.md).
 
 ## Architecture
 
@@ -60,31 +118,6 @@ Key design decisions are recorded in [`docs/ADR/`](docs/ADR/):
 - [`ADR-002`](docs/ADR/ADR-002-static-gtfs-and-corridor-mapping.md) — static GTFS, the station → weather-corridor join rule, capture cadence, raw payload replay and run manifests.
 - [`ADR-003`](docs/ADR/ADR-003-transformation-engine-and-fabric-layout.md) — `dbt-duckdb` + `deltalake` transformation stack, Direct Lake `TIMESTAMPTZ` protocol discipline, deterministic window-function SCD2, and Microsoft Fabric / Power BI PBIP/TMDL workspace layout.
 
-## Current Status
-
-| Phase | Scope | Status |
-| :-- | :-- | :-- |
-| 0 | Project charter, governance, AI agent guardrails | Done |
-| 1 – 1.7 | Bronze ingestion (4 extractors), scheduled capture to `data-snapshots`, raw `.gz` replay, run manifests, manifest-driven cadence gates, daily health check | Done — capture running |
-| 2 | Bronze → Silver / Quarantine → Gold / SCD2 transforms, data contracts, AI A/B benchmark ([results](docs/BENCHMARK.md)) | Done |
-| 3 | [Read-only MCP QA server](mcp_server/README.md), Microsoft Fabric validation | In progress — MCP server done, Fabric planned |
-| 4 | [Power BI semantic model and report](fabric/README.md), [data dictionary](docs/DATA_DICTIONARY.md), portfolio polish | In progress — local model, six-page report and data dictionary done |
-
-The authoritative status, guardrails and AI review rules are in [`AGENTS.md`](AGENTS.md); the frozen v1 blueprint is [`docs/PLAN.md`](docs/PLAN.md); key architectural trade-offs live in [`docs/ADR/`](docs/ADR/).
-
-## Capture Schedule — Scheduled vs Actually Delivered
-
-Sydney Trains trip updates and Live Traffic hazards are ephemeral feeds with no historical replay API, so GitHub Actions captures them into the `data-snapshots` branch over a 60-day window (2026-12-18 → ~2027-02-16).
-
-| Source | Scheduled & Gated | Delivered (measured) |
-| :-- | :-- | :-- |
-| Sydney Trains GTFS-R | 59 oversampled cron slots/day (`06:37–23:07` AEDT), gated at `>= 20` min since last capture (target 30/day) | **19–20 scheduled captures/day (63–67%)** — median intraday gap 55.6 min (min 21.2, max 82.7); up to **4 snapshots** in the `07:00–09:30` AM Peak when consecutive slots fire ≥ 20 min apart |
-| Live Traffic Hazards | ~hourly (captured when the last completed capture is `>= 45` min old) | **16–17 scheduled captures/day (94–100%)**, in line with the ~hourly target (redundant closer runs suppressed by the 45-min gate) |
-| Open-Meteo weather | 3-year backfill + daily incremental (`past_days=2`) | **106,080 contiguous hourly corridor keys** (`2023-12-13` → `2026-12-21`, 0 missing dates); daily incremental runs delivered |
-| Static GTFS stops | Weekly (Sunday) | Weekly runs delivered (1,213 stops / 377 stations) |
-
-Measured from the persisted run manifests on `data-snapshots` at commit `c52156a` (2026-12-18 → 2026-12-22, including the full 24-hour post-oversampling evaluation window). Every manifest across all four sources has status `SUCCESS`: the gap between the 30/day trains target and the ~19–20/day delivered rate reflects GitHub Actions' public-repo cron throttling (~hourly during most daytime/evening hours), not extractor failure. Because Open-Meteo weather is hourly-grained and ~19–20 daily runs accumulate ~4M stop observations across peak and off-peak control hours over 60 days, the project retains native GitHub scheduling rather than exposing write tokens to an external cron service (see `ADR-002` §2.3). All downstream analysis joins on actual `snapshot_ts_utc` / `arrival_time_utc`, never nominal slot times.
-
 ## Repository Layout
 
 ```text
@@ -95,7 +128,7 @@ src/quality/         contracts.py (Silver) and gold_contracts.py (Gold): rules, 
 src/transform/       builds the Silver, quarantine, audit and Gold Delta tables
 transform/           dbt-duckdb project: staging, Silver and Gold models and tests
 tests/               pytest suites (ingestion, contract, transform stack, Silver acceptance, Gold, Power BI, MCP, data dictionary) and a small real-data fixture
-docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY and visual assets
+docs/                PLAN, ADRs, BENCHMARK, DATA_DICTIONARY, CAPTURE_SCHEDULE and visual assets
 skills/              AI agent skills: core-data-qa (platform-agnostic), project-sydney-fabric (Fabric / Power BI), phase-review (end-of-phase check)
 fabric/              Power BI project: semantic model (TMDL) and report (PBIR)
 mcp_server/          read-only MCP server with six checks of the lakehouse for AI assistants

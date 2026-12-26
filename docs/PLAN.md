@@ -55,6 +55,7 @@ au-fabric-medallion-mcp/
 │   ├── PLAN.md                       # This frozen v1 blueprint
 │   ├── DEVLOG.md                     # English STAR-method engineering log (gitignored)
 │   ├── DATA_DICTIONARY.md            # Tables, columns, relationships, DAX formulas & known limits
+│   ├── CAPTURE_SCHEDULE.md           # Planned and delivered captures per source
 │   ├── BENCHMARK.md                  # Gemini vs. Claude A/B scorecard
 │   ├── LESSONS_LEARNED.md            # Error -> Root Cause -> Fix knowledge base (gitignored)
 │   └── LEARNING_GUIDE.md             # Private Traditional Chinese handbook (gitignored)
