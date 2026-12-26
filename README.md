@@ -4,6 +4,8 @@ Are Sydney trains late more often when it rains? This project collects live trai
 hazard and weather data, checks every row, and shows the result in a six-page
 Power BI report. An AI assistant can also query the tested figures.
 
+![Power BI overview page: 96.3% of train stops on time, late stops by day and by commute band](docs/assets/overview.jpg)
+
 ## At a glance
 
 Figures as of 26 December 2026. Data collection is still running.
