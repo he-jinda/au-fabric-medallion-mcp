@@ -1,0 +1,14 @@
+{
+  "batch_id": "tfnsw_static_stops_20261227T124917Z_3867adb5",
+  "error_message": null,
+  "ingestion_date": "2026-12-27",
+  "ingestion_ts_utc": "2026-12-27T12:49:17.526540+00:00",
+  "output_path": "raw_tfnsw_static_stops/ingestion_date=2026-12-27/raw_tfnsw_static_stops_tfnsw_static_stops_20261227T124917Z_3867adb5.parquet",
+  "raw_payload_bytes": 12822175,
+  "raw_payload_hash": "a7c168ded0623c43481473d2c7bc3e2f556f1d5a8bbb6e3d4288fae02de0ddaa",
+  "raw_payload_path": "_raw_payloads/raw_tfnsw_static_stops/ingestion_date=2026-12-27/raw_tfnsw_static_stops_tfnsw_static_stops_20261227T124917Z_3867adb5.stops_routes.json.gz",
+  "row_count": 1213,
+  "source_system": "tfnsw_static_stops",
+  "status": "SUCCESS",
+  "table_name": "raw_tfnsw_static_stops"
+}
