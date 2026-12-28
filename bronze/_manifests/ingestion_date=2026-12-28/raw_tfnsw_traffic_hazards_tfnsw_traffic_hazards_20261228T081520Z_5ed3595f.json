@@ -1,0 +1,14 @@
+{
+  "batch_id": "tfnsw_traffic_hazards_20261228T081520Z_5ed3595f",
+  "error_message": null,
+  "ingestion_date": "2026-12-28",
+  "ingestion_ts_utc": "2026-12-28T08:15:20.650492+00:00",
+  "output_path": "raw_tfnsw_traffic_hazards/ingestion_date=2026-12-28/raw_tfnsw_traffic_hazards_tfnsw_traffic_hazards_20261228T081520Z_5ed3595f.parquet",
+  "raw_payload_bytes": 174094,
+  "raw_payload_hash": "3e32056fd89cb982f515b76223a1b56fdc4a7de2a2949dcf72c80fa7e34a6747",
+  "raw_payload_path": "_raw_payloads/raw_tfnsw_traffic_hazards/ingestion_date=2026-12-28/raw_tfnsw_traffic_hazards_tfnsw_traffic_hazards_20261228T081520Z_5ed3595f.geojson.gz",
+  "row_count": 45,
+  "source_system": "tfnsw_traffic_hazards",
+  "status": "SUCCESS",
+  "table_name": "raw_tfnsw_traffic_hazards"
+}
