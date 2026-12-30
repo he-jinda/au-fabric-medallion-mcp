@@ -692,6 +692,122 @@ def test_trains_find_their_station_version(history: Path) -> None:
     assert trains["first"]["line_code"] == "T1"
 
 
+# --- A later timetable does not move a station in or out ----------------------
+
+GOSFORD = {"latitude": -33.4235, "longitude": 151.3411}  # 38 km from Hornsby
+REVIEWED = ("BACK", "GAINS", "LOSES", "NO_ROW")
+
+
+def _scope_stops() -> list[list[dict[str, Any]]]:
+    """Stops of three captures. FAR is beyond the distance limit in all."""
+    station = {"stop_id": "GAINS", **GOSFORD, "route_lines": "CCN"}
+    platform = {"stop_id": "GAINS_1", "parent_station": "GAINS", **GOSFORD}
+    far = {"stop_id": "FAR", **south_of_campbelltown(60.0)}
+    # The station NO_ROW has no row of its own.
+    no_row = {"stop_id": "NO_ROW_1", "parent_station": "NO_ROW"}
+    later = [
+        station,
+        # The new line is only at the platform: the whole station is compared.
+        platform | {"route_lines": "CCN,T9"},
+        {"stop_id": "LOSES", "route_lines": "CCN"},
+        far | {"route_lines": "SCO,T4"},
+        no_row | {"route_lines": "CCN,T2"},
+        {"stop_id": "NEW", "route_lines": "T2"},
+    ]
+    return [
+        [
+            station,
+            platform | {"route_lines": "CCN"},
+            {"stop_id": "LOSES", "route_lines": "T1"},
+            far | {"route_lines": "SCO"},
+            no_row | {"route_lines": "CCN"},
+            {"stop_id": "BACK", "route_lines": "T1"},
+        ],
+        later,
+        # BACK was missing from one capture and returns without its T line.
+        [*later, {"stop_id": "BACK", "route_lines": "CCN"}],
+    ]
+
+
+@pytest.fixture(scope="module")
+def scope(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("scope")
+    for captured, stops in zip(CAPTURES, _scope_stops(), strict=False):
+        gs.write_static(root / "bronze", captured, stops)
+    # Only for the independent calculation, which needs rows in every source.
+    hour = s.utc("2026-12-18T02:00")
+    s.write_batch(root / "bronze", c.RAW_WEATHER, CAPTURES[1], [s.weather_row(hour)])
+    s.write_batch(root / "bronze", c.RAW_HAZARDS, CAPTURES[1], [s.hazard_row(hour)])
+    gs.write_trains(
+        root / "bronze", [gs.train("later", CAPTURES[1] + HOUR, stop_id="GAINS_1")]
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(c, "REVIEWED_STATION_SCOPE", REVIEWED)
+        gs.build(root / "bronze", root / "lake")
+    return root
+
+
+def test_first_capture_decides_the_scope(scope: Path) -> None:
+    one, two, three = CAPTURES[:3]
+    rows = gs.read(scope / "lake", g.DIM_STATION)
+    stations = {
+        (row["stop_id"], row["valid_from_utc"]): (
+            row["corridor_code"],
+            row["is_sydney_trains_tline"],
+            row["route_line"],
+        )
+        for row in rows
+    }
+    assert stations == {
+        # T9 arrives in the second capture: a new first line, the same corridor.
+        ("GAINS", one): (OUTSIDE, False, "CCN"),
+        ("GAINS_1", one): (OUTSIDE, False, "CCN"),
+        ("GAINS_1", two): (OUTSIDE, False, "T9"),
+        ("LOSES", one): ("SYD_CBD", True, "T1"),
+        ("LOSES", two): ("SYD_CBD", True, "CCN"),
+        ("FAR", one): (OUTSIDE, False, "SCO"),
+        ("FAR", two): (OUTSIDE, False, "T4"),
+        ("NO_ROW_1", one): (OUTSIDE, False, "CCN"),
+        ("NO_ROW_1", two): (OUTSIDE, False, "T2"),
+        ("BACK", one): ("SYD_CBD", True, "T1"),
+        ("BACK", three): ("SYD_CBD", True, "CCN"),
+        # A station that is new in a later capture is decided by that capture.
+        ("NEW", two): ("SYD_CBD", True, "T2"),
+    }
+    # The train after the second capture joins the version that has T9.
+    [train] = gs.read(scope / "lake", g.FACT_TRAINS)
+    [version] = [row for row in rows if row["station_sk"] == train["station_sk"]]
+    assert (version["stop_id"], version["valid_from_utc"]) == ("GAINS_1", two)
+    assert version["corridor_code"] == OUTSIDE
+    assert differences(scope / "bronze", scope / "lake") == {}
+
+
+def test_unreviewed_scope_change_stops_the_build(
+    scope: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for folder in ("bronze", "lake"):
+        shutil.copytree(scope / folder, tmp_path / folder)
+    before = gs.versions(tmp_path / "lake")
+    monkeypatch.setattr(c, "REVIEWED_STATION_SCOPE", ("BACK", "LOSES", "NO_ROW"))
+    with pytest.raises(RuntimeError) as failure:
+        gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
+    message = str(failure.value)
+    assert "src/quality/contracts.py: GAINS Stop (38." in message
+    assert "FAIL 1 assert_station_scope_is_reviewed" in message
+    assert gs.versions(tmp_path / "lake") == before
+    # FAR also changed, but beyond the limit no corridor depends on it.
+    monkeypatch.setattr(c, "REVIEWED_STATION_SCOPE", ())
+    with pytest.raises(RuntimeError) as failure:
+        gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
+    [named, _] = str(failure.value).split(": ", 1)[1].split("\n", 1)
+    assert [station.split(" (")[0] for station in named.split("; ")] == [
+        "BACK Stop",
+        "GAINS Stop",
+        "LOSES Stop",
+        "NO_ROW Stop",
+    ]
+
+
 # --- Runs that follow each other ---------------------------------------------
 
 

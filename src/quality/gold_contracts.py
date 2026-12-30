@@ -181,8 +181,9 @@ DIM_CORRIDOR_COLUMNS = (
     _required("corridor_sort", "BIGINT"),
 )
 
-# station_id, is_sydney_trains_tline and distance_to_corridor_km are not in
-# STATION_TRACKED_COLUMNS. They show the last capture of the version.
+# station_id and distance_to_corridor_km are not in STATION_TRACKED_COLUMNS. They
+# show the last capture of the version. is_sydney_trains_tline is decided by the
+# first capture of the station and never changes.
 DIM_STATION_COLUMNS = (
     _required("station_sk", "VARCHAR"),
     _required("stop_id", "VARCHAR"),

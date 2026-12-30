@@ -376,8 +376,28 @@ CORRIDORS = (
 OUTSIDE_CORRIDOR_CODE = "OUTSIDE_SYD_CORRIDORS"
 MAX_CORRIDOR_DISTANCE_KM = 45.0
 
-# Match the whole label. A station is in scope when any of its platforms has one.
+# Match the whole label. A station is in scope when any of its platforms has one
+# in the first capture of the station. Later captures do not move it in or out.
 SUBURBAN_LINE_PATTERN = re.compile(r"T[1-9]")
+
+# Stations inside the distance limit whose lines in a later capture disagree with
+# their first capture, after a person decided that the first capture stands. The
+# Gold build stops for any other such station (assert_station_scope_is_reviewed).
+# 2026-12-30: the timetable captured on 2026-12-27 lists T9 at these Central
+# Coast stations, 13.9 to 43.5 km from the Hornsby point. They stay outside.
+REVIEWED_STATION_SCOPE = (
+    "208120",  # Cowan
+    "208310",  # Hawkesbury River
+    "225010",  # Wondabyne
+    "225610",  # Woy Woy
+    "225620",  # Koolewong
+    "225020",  # Tascott
+    "225030",  # Point Clare
+    "225040",  # Gosford
+    "2250772",  # Narara
+    "225060",  # Niagara Park
+    "225070",  # Lisarow
+)
 
 # Derived from the stop row's own comma-separated `route_lines` (not the
 # station-level union used for `corridor_code`): first label in alphabetical

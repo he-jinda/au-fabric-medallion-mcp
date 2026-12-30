@@ -162,11 +162,22 @@ def build_gold(bronze_root: Path, lakehouse_root: Path) -> dict[str, int]:
             _check_input(con)
             _check_against_stored(con, lakehouse_root)
         _check_stored_columns(lakehouse_root)
-        run_dbt(
-            database,
-            {"build_gold": True, "gold": _dbt_settings()},
-            select=["path:models/gold", "path:tests/gold"],
-        )
+        try:
+            run_dbt(
+                database,
+                {"build_gold": True, "gold": _dbt_settings()},
+                select=["path:models/gold", "path:tests/gold"],
+            )
+        except RuntimeError as error:
+            stations = _stations_to_review(database)
+            if not stations:
+                raise
+            raise RuntimeError(
+                "A later timetable disagrees with the first capture of these "
+                "stations about a suburban line (ADR-002 section 2.2). Decide, "
+                "then add them to REVIEWED_STATION_SCOPE in "
+                f"src/quality/contracts.py: {'; '.join(stations)}\n{error}"
+            ) from error
         with _connect(database, read_only=True) as con:
             for table in g.GOLD_TABLES:
                 _check_required(con, table)
@@ -184,6 +195,31 @@ def _connect(database: Path, *, read_only: bool = False) -> duckdb.DuckDBPyConne
     return con
 
 
+def _stations_to_review(database: Path) -> list[str]:
+    """Stations that assert_station_scope_is_reviewed stored, if it ran.
+
+    Called after dbt failed, so it never raises: the dbt error must be shown.
+    """
+    try:
+        with _connect(database, read_only=True) as con:
+            stored = con.execute(
+                "SELECT table_schema FROM information_schema.tables "
+                "WHERE table_name = 'station_scope' ORDER BY table_schema LIMIT 1"
+            ).fetchall()
+            if not stored:
+                return []
+            rows = con.execute(
+                "SELECT station_id, station_name, distance_to_corridor_km "
+                f'FROM "{stored[0][0]}".station_scope ORDER BY station_id'
+            ).fetchall()
+    except duckdb.Error:
+        return []
+    return [
+        " ".join(filter(None, [station, name])) + f" ({km:.1f} km)"
+        for station, name, km in rows
+    ]
+
+
 def _dbt_settings() -> dict[str, Any]:
     """Contract values that the dbt models read as `var("gold")`."""
     return {
@@ -198,6 +234,7 @@ def _dbt_settings() -> dict[str, Any]:
         "max_corridor_distance_km": c.MAX_CORRIDOR_DISTANCE_KM,
         "outside_corridor_code": c.OUTSIDE_CORRIDOR_CODE,
         "suburban_line_pattern": c.SUBURBAN_LINE_PATTERN.pattern,
+        "reviewed_station_scope": list(c.REVIEWED_STATION_SCOPE),
         "non_passenger_labels": list(c.NON_PASSENGER_ROUTE_LABELS),
         "station_tracked_columns": list(c.STATION_TRACKED_COLUMNS),
         "station_sk_separator": c.STATION_SK_SEPARATOR,

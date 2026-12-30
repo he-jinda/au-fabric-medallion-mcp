@@ -1,6 +1,6 @@
 # ADR-002: Static GTFS Cadence, Station-to-Corridor Join Rule & Peak Sampling Observability
 
-- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift; §2.3 continuous daytime cadence, §2.4 hazards Parquet de-duplication & completeness metric, §3 storage). **Amendment 2026-12-21 / 2026-12-22 (§2.3 oversampled cron + 20-min trains gate 24 h evaluation & schedule-class `prediction_lead_minutes` stratification `LL-020`, §3 storage projection) `Accepted` by the Project Lead on 2026-12-22 after cross-model reviews R1, R1b and R6.** **Amendment 2026-12-24 (§2.2 road hazards, §2.3 latest published delay, cancelled stops and rain hour, §2.7) `Accepted` by the Project Lead on 2026-12-24 after a cross-model review.***
+- **Status**: Accepted — *Revised 2026-12-19 before Phase 2 (§2.2 station-level T-line eligibility, §2.3 service-day partition & `latest_observed_delay` semantics, §2.6 AEST drift; §2.3 continuous daytime cadence, §2.4 hazards Parquet de-duplication & completeness metric, §3 storage). **Amendment 2026-12-21 / 2026-12-22 (§2.3 oversampled cron + 20-min trains gate 24 h evaluation & schedule-class `prediction_lead_minutes` stratification `LL-020`, §3 storage projection) `Accepted` by the Project Lead on 2026-12-22 after cross-model reviews R1, R1b and R6.** **Amendment 2026-12-24 (§2.2 road hazards, §2.3 latest published delay, cancelled stops and rain hour, §2.7) `Accepted` by the Project Lead on 2026-12-24 after a cross-model review.** **Amendment 2026-12-30 (§2.2 the first capture of a station decides its eligibility, §2.8): `Proposed`, not yet accepted.***
 - **Date**: 2026-12-19
 - **Deciders**: Project Lead (`au-fabric-medallion-mcp`)
 - **Related Docs**: `docs/PLAN.md`, `docs/ADR/ADR-001-utc-keys-and-snapshot-branch.md`, `skills/core-data-qa/SKILL.md`
@@ -40,8 +40,9 @@ Following Phase 1 implementation and architectural peer review, four structural 
 The rule is evaluated at **station level**, never per platform, and applied in this order:
 
 1. **Roll platforms up to stations**: Realtime `stop_id` values reference platforms (`location_type = 0`). Every platform is resolved to its station via `station_id = COALESCE(parent_station, stop_id)`. A `location_type = 0` stop with no `parent_station` is treated as its own station (never dropped, never auto-classified as outside). All platforms of one station therefore always share one `corridor_code`.
-2. **Station-level Sydney Trains eligibility**: A station is eligible only if the union of `route_lines` across **all of its platforms** contains at least one Sydney Trains suburban line matching `^T[1-9]$`. Operational labels (`Non Revenue`, `Out Of Service`) and NSW TrainLink Intercity / regional labels (`BMT`, `CCN`, `SCO`, `SHL`, `HUN`, `NRC`, `NRW`, `STH`, `WST`) never confer eligibility on their own.
+2. **Station-level Sydney Trains eligibility**: A station is eligible only if, **in the first capture that lists the station** (amendment 2026-12-30), the union of `route_lines` across **all of its platforms** contains at least one Sydney Trains suburban line matching `^T[1-9]$`. Operational labels (`Non Revenue`, `Out Of Service`) and NSW TrainLink Intercity / regional labels (`BMT`, `CCN`, `SCO`, `SHL`, `HUN`, `NRC`, `NRW`, `STH`, `WST`) never confer eligibility on their own.
    - *Why station level*: Central and Strathfield have dedicated Intercity-only platforms (`CCN` / `BMT` / `SCO`). Platform-level evaluation would split one station across `SYD_CBD` and `OUTSIDE_SYD_CORRIDORS`.
+   - *Why the first capture* (amendment 2026-12-30, reasons in §2.8): the line labels of a station change with the timetable, and a later timetable must not move a station in or out without a person looking at it. `is_sydney_trains_tline` therefore never changes for a station. When a later capture disagrees for a station within `MAX_CORRIDOR_DISTANCE_KM`, the Gold build stops before it writes anything and names the station (dbt test `assert_station_scope_is_reviewed`). After the decision the station is added to `REVIEWED_STATION_SCOPE` in `src/quality/contracts.py`, and the first capture stands. Moving a station in or out is a change of this rule and needs a new amendment.
 3. **Haversine nearest centroid**: Each eligible station is assigned to the nearest of the 4 Open-Meteo corridor centroids by great-circle distance:
    - `SYD_CBD` (`-33.8688, 151.2093`)
    - `SYD_PARRAMATTA` (`-33.8151, 151.0011`)
@@ -138,6 +139,26 @@ Measured on `data-snapshots` @ `1ea62eb`, a few days of data: a check of the rul
 
 - **Consequence**: `rain_mm` differs by one hour from the Open-Meteo website, and the column description must say so.
 - **Not verified**: whether archive and forecast data give the same rain for the same hour, and how far modelled rain differs from rain gauges.
+
+### 2.8 Reasons for the Amendment of 2026-12-30
+Measured on `data-snapshots` @ `defed12` (12 days of trains, 4 static captures).
+
+- **What happened**: the static capture of 2026-12-27 12:49 UTC lists `T9` in `route_lines` of 27 Central Coast and Hunter stations, from Cowan (13.9 km from the Hornsby point) to Broadmeadow (104.9 km). 11 of them are within 45 km: Cowan to Lisarow (43.5 km), with Gosford (38.3 km). `routes.txt` did not change. Under the rule of 2026-12-19 these stations moved from `OUTSIDE_SYD_CORRIDORS` to `SYD_HORNSBY`: 34 stop rows got a new version with another corridor, and 171 stations were in scope instead of 160. §2.2 names Gosford as a station that must stay outside.
+- **Effect so far**: 2 rows of `fact_train_delays` and 1 row of the rain view, because `CCN` trains are almost missing from the feed since 2026-12-28 (6 trips on that day, none on the next two). Before that, 63 to 96 `CCN` trips a day stopped at Gosford, 70 to 107 trips of all lines. The tests passed: they use the capture of 2026-12-20.
+- **With this amendment**, on the same data: 160 stations in scope, the same four counts as in §2.2, maximum distance 33.2 km (`Richmond`). The 72 new stop versions of 2026-12-27 only change `route_line`. No station has two values of `corridor_code` or `is_sydney_trains_tline`. Apart from those 2 rows, `fact_train_delays` is unchanged.
+
+| Alternative | Why not |
+| :-- | :-- |
+| Keep the rule and state the limit | Gosford trains would get the rain of Hornsby as soon as `CCN` returns |
+| Lower the limit from 45 to 35 km | Six of the 11 stations are nearer than 35 km, and Richmond is at 33.2 km |
+| Decide by the route of each train | Wollongong and Gosford trains with a T-line route would come in, and a station would have two corridors |
+| A fixed list of suburban stations in the contract | 160 stations to maintain by hand; a new station would be outside until someone adds it |
+
+- **Consequence**: a real extension of the suburban network stops the Gold build until a person has looked at it, and needs an amendment to come into scope. A station that first appears in a later capture is decided by that capture.
+- **Consequence**: the decision depends on the oldest static capture in Bronze. Bronze is append-only; if the first capture of a station were removed, the next one would decide.
+- **What the test does not see**: a station whose position moves across the distance limit or to another corridor, and a platform that moves to another parent station. These change `corridor_code` without a change of lines, as before this amendment. A station in `REVIEWED_STATION_SCOPE` is not reported again.
+- **Why the trains are missing**: buses replace trains between Newcastle Interchange and Hornsby from 28 to 30 December 2026, and T9 runs between Hornsby and Central ([TfNSW notice of 15 December 2026](https://transportnsw.info/news/2026/plan-ahead-for-major-road-rail-work-across-sydney-this-summer), read 2026-12-30). On 4 to 8 and 11 to 15 January 2027 `CCN` trains run on a Saturday timetable.
+- **Not verified**: why the timetable captured on 2026-12-27 lists `T9` at these stations. The notice does not say that T9 trains run north of Hornsby, so it is probably a label of the trackwork timetable and not a change of the network.
 
 ---
 

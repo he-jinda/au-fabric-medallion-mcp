@@ -201,8 +201,10 @@ def _stations(bronze_root: Path) -> pd.DataFrame:
         captures.append((stops["snapshot_ts_utc"].iloc[0], stops))
     current: dict[str, dict] = {}
     closed: list[dict] = []
+    # Station id -> has a suburban line in the first capture that lists it.
+    suburban: dict[str, bool] = {}
     for captured, stops in sorted(captures, key=lambda capture: capture[0]):
-        rows = _stops_of_capture(stops)
+        rows = _stops_of_capture(stops, suburban)
         for stop_id in [stop_id for stop_id in current if stop_id not in rows]:
             closed.append(current.pop(stop_id) | {"valid_to_utc": captured})
         for stop_id, row in rows.items():
@@ -235,7 +237,9 @@ def _position(stop: tuple) -> tuple[float | None, float | None]:
     return None, None
 
 
-def _stops_of_capture(stops: pd.DataFrame) -> dict[str, dict]:
+def _stops_of_capture(
+    stops: pd.DataFrame, suburban: dict[str, bool]
+) -> dict[str, dict]:
     members: dict[str, list] = {}
     for stop in stops.itertuples():
         if _text(stop.stop_id):
@@ -249,21 +253,24 @@ def _stops_of_capture(stops: pd.DataFrame) -> dict[str, dict]:
             sum(p.latitude for p in own) / len(own),
             sum(p.longitude for p in own) / len(own),
         )
-        suburban = any(
-            SUBURBAN.fullmatch(label)
-            for p in platforms
-            for label in (_text(p.route_lines) or "").split(",")
-        )
+        if station not in suburban:
+            suburban[station] = any(
+                SUBURBAN.fullmatch(label)
+                for p in platforms
+                for label in (_text(p.route_lines) or "").split(",")
+            )
         for p in platforms:
             rows[p.stop_id] = {
                 "stop_id": p.stop_id,
                 "stop_name": _text(p.stop_name),
                 "station_id": station,
                 "route_line": _first_line(p.route_lines),
-                "corridor_code": corridor if suburban and distance <= 45 else OUTSIDE,
+                "corridor_code": (
+                    corridor if suburban[station] and distance <= 45 else OUTSIDE
+                ),
                 "lat": _position(p)[0],
                 "lon": _position(p)[1],
-                "is_sydney_trains_tline": suburban,
+                "is_sydney_trains_tline": suburban[station],
                 "distance_to_corridor_km": distance,
             }
     return rows

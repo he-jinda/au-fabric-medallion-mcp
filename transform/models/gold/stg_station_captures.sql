@@ -1,6 +1,7 @@
 -- One row per static GTFS capture and stop, with the corridor of its station
 -- (ADR-002 section 2.2). The corridor is decided for the whole station, so all
--- its platforms share it.
+-- its platforms share it. Whether a station counts as a Sydney Trains station is
+-- decided by its first capture: a later timetable cannot move it in or out.
 WITH stops AS (
     SELECT
         snapshot_ts_utc AS captured_ts_utc,
@@ -15,7 +16,7 @@ WITH stops AS (
     WHERE stop_id <> ''
 ),
 
-stations AS (
+in_capture AS (
     SELECT
         captured_ts_utc,
         station_id,
@@ -24,9 +25,18 @@ stations AS (
         COALESCE(MAX(lon) FILTER (WHERE stop_id = station_id), AVG(lon)) AS station_lon,
         COALESCE(BOOL_OR(
             len(list_filter(lines, lambda line: regexp_full_match(line, '{{ var("gold").suburban_line_pattern }}'))) > 0
-        ), false) AS is_sydney_trains_tline
+        ), false) AS has_tline_in_capture
     FROM stops
     GROUP BY captured_ts_utc, station_id
+),
+
+stations AS (
+    SELECT
+        *,
+        FIRST_VALUE(has_tline_in_capture) OVER (
+            PARTITION BY station_id ORDER BY captured_ts_utc
+        ) AS is_sydney_trains_tline
+    FROM in_capture
 ),
 
 nearest AS (
@@ -52,6 +62,8 @@ SELECT
     stops.lat,
     stops.lon,
     nearest.is_sydney_trains_tline,
+    -- Only for assert_station_scope_is_reviewed.
+    nearest.has_tline_in_capture,
     nearest.distance_km AS distance_to_corridor_km
 FROM stops
 INNER JOIN nearest USING (captured_ts_utc, station_id)

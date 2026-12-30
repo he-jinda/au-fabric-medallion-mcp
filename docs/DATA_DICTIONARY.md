@@ -68,10 +68,10 @@ erDiagram
 | **Cancelled stop** | The trip was cancelled in or after the last capture that shows the stop. Decided per stop, because a cancelled trip can return with fewer stops. |
 | **Rain of an hour** | The rain that fell during the hour. Open-Meteo labels rain with the end of its hour, so the value comes from the row one hour later. |
 | **Rain band** | `NONE` is 0 mm in the hour, `LIGHT` is less than 1 mm, `MODERATE_PLUS` is 1 mm or more. |
-| **Weather corridor** | One of four points with weather data. A station belongs to the nearest one, up to 45 km away, if a suburban line T1 to T9 stops there. A road hazard belongs to the nearest one, up to 45 km away. |
+| **Weather corridor** | One of four points with weather data. A station belongs to the nearest one, up to 45 km away, if a suburban line T1 to T9 stopped there in the first timetable that lists the station. Other lines in a later timetable do not move a station in or out. A road hazard belongs to the nearest one, up to 45 km away. |
 | **Station version** | A new version of a stop starts when its name, first line, corridor or position changes, or when it returns after it was missing (slowly changing dimension type 2). |
 
-The reasons are in [`ADR-002`](ADR/ADR-002-static-gtfs-and-corridor-mapping.md), sections 2.2, 2.3 and 2.7.
+The reasons are in [`ADR-002`](ADR/ADR-002-static-gtfs-and-corridor-mapping.md), sections 2.2, 2.3, 2.7 and 2.8.
 
 ### Line codes
 
@@ -137,7 +137,7 @@ One filter for weather, hazards and stations.
 
 ### `dim_station_scd2`
 
-Stops of the weekly TfNSW timetable (static GTFS) with their weather corridor. It has 377 stations (`stop_id` equals `station_id`) and 836 platforms. Trains join only to platforms. No stop has changed so far, so every row is the first version. `station_id`, `is_sydney_trains_tline` and `distance_to_corridor_km` do not start a new version: they show the last capture of the version.
+Stops of the weekly TfNSW timetable (static GTFS) with their weather corridor. It has 377 stations (`stop_id` equals `station_id`) and 836 platforms. Trains join only to platforms. No stop has changed so far, so every row is the first version. `station_id` and `distance_to_corridor_km` do not start a new version: they show the last capture of the version. `is_sydney_trains_tline` is the same in every version of a station.
 
 **Key**: `station_sk`
 
@@ -151,7 +151,7 @@ Stops of the weekly TfNSW timetable (static GTFS) with their weather corridor. I
 | `corridor_code` | string | no | Code of the corridor. Use corridor_name in reports. All platforms of a station share it. |
 | `lat` | double | yes | Latitude of the platform or station. |
 | `lon` | double | yes | Longitude of the platform or station. |
-| `is_sydney_trains_tline` | boolean | no | A suburban line, T1 to T9, stops at the station. All its platforms have the same value. |
+| `is_sydney_trains_tline` | boolean | no | A suburban line, T1 to T9, stopped at the station in the first timetable that lists it. All its platforms have the same value, and later timetables do not change it. |
 | `distance_to_corridor_km` | double | no | Distance from the station to the nearest corridor centre, in km. |
 | `valid_from_utc` | timestamp | no | Start of this version, UTC. Time of the timetable capture that first showed it. |
 | `valid_to_utc` | timestamp | yes | End of this version, UTC. Blank for the current version. The end is not included. |

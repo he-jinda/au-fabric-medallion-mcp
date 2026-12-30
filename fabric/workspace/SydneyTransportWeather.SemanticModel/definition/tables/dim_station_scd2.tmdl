@@ -64,7 +64,7 @@ table dim_station_scd2
 		summarizeBy: none
 		sourceColumn: lon
 
-	/// A suburban line, T1 to T9, stops at the station. All its platforms have the same value.
+	/// A suburban line, T1 to T9, stopped at the station in the first timetable that lists it. All its platforms have the same value, and later timetables do not change it.
 	column is_sydney_trains_tline
 		dataType: boolean
 		summarizeBy: none

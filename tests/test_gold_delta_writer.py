@@ -481,7 +481,7 @@ def test_failed_dbt_test_raises_before_any_write(
         shutil.copytree(small / folder, tmp_path / folder)
     change(tmp_path / "bronze", tmp_path / "lake")
     before = gs.versions(tmp_path / "lake")
-    with pytest.raises(RuntimeError, match="dbt build failed"):
+    with pytest.raises(RuntimeError, match=r"^dbt build failed"):
         gs.build_gold(tmp_path / "bronze", tmp_path / "lake")
     assert gs.versions(tmp_path / "lake") == before
 
