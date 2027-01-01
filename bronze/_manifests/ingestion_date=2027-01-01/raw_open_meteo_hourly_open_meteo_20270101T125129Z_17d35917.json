@@ -1,0 +1,14 @@
+{
+  "batch_id": "open_meteo_20270101T125129Z_17d35917",
+  "error_message": null,
+  "ingestion_date": "2027-01-01",
+  "ingestion_ts_utc": "2027-01-01T12:51:29.654264+00:00",
+  "output_path": "raw_open_meteo_hourly/ingestion_date=2027-01-01/raw_open_meteo_hourly_open_meteo_20270101T125129Z_17d35917_incremental.parquet",
+  "raw_payload_bytes": 12990,
+  "raw_payload_hash": "5baf5bbb49e85cb0b70f6879483bdcad4595bd3bf36e5f758df6b79736e50b6e",
+  "raw_payload_path": null,
+  "row_count": 288,
+  "source_system": "open_meteo",
+  "status": "SUCCESS",
+  "table_name": "raw_open_meteo_hourly"
+}
